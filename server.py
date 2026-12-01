@@ -805,6 +805,17 @@ class H(BaseHTTPRequestHandler):
             c.close();return self.redirect(f'/users/{pid}')
         if path=='/new':
             if not can_operate():return self.forbidden('Read-only viewer account')
+            f=self.form()
+            try:
+                year=int(f.get('year',''))
+                month=int(f.get('month',''))
+                if year<2000 or year>2100 or month<1 or month>12:
+                    raise ValueError('Year or month is out of range.')
+                pid=ensure_period(year,month)
+            except (ValueError,TypeError,KeyError) as e:
+                return self.out(page('New Month',
+                    '<section class="panel narrow"><h2>Invalid month</h2><p>Please enter a valid year (2000–2100) and month (1–12).</p><a class="btn" href="/new">Try again</a></section>'),400)
+            return self.redirect(f'/dashboard/{pid}')
         if path.startswith('/review/product-add/'):
             if not can_operate():return self.forbidden('Read-only viewer account')
             pid=int(path.split('/')[-1]);f=self.form()
@@ -838,7 +849,6 @@ class H(BaseHTTPRequestHandler):
                 return self.out(review_page(pid,f"Sync complete across all months: {sync['buyers_linked']} buyers linked, {sync['spend_linked']} spend rows linked, {sync['products_linked']} product links repaired, {sync['orders']} deliveries checked, {sync['changed']} calculations updated."))
             except Exception as e:return self.out(review_page(pid,'Sync failed: '+str(e)),500)
 
-            f=self.form();pid=ensure_period(int(f['year']),int(f['month']));return self.redirect(f'/dashboard/{pid}')
         if not can_operate():return self.forbidden('Read-only viewer account')
         if path.startswith('/upsells-rebuild/'):
             pid=int(path.split('/')[-1]);f=self.form();apply=f.get('action')=='apply'
