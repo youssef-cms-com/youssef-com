@@ -450,7 +450,7 @@ def remises_page(pid):
       const pct=__PCT__;
       const number=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
       const normalized=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
-      function redraw(){
+      function filterRows(){
         const search=normalized(q.value),b=buyer.value,p=product.value,st=status.value;
         const country=new Map(),currency=new Map();
         let shown=0,mad=0,approved=0,discount=0;
@@ -491,9 +491,9 @@ def remises_page(pid):
       }
       [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',redraw));
       document.getElementById('remises-clear').addEventListener('click',()=>{
-        q.value='';buyer.value='';product.value='';status.value='';redraw();q.focus();
+        q.value='';buyer.value='';product.value='';status.value='';filterRows();q.focus();
       });
-      redraw();
+      filterRows();
     })();
     </script>""".replace('__PCT__',str(remise_pct))
     return page('Remises',body+filters+summary+table+script,p)
