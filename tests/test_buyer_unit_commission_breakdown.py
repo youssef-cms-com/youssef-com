@@ -39,7 +39,7 @@ for market,name,comm,qty,unit in [
 # Same market/product but another buyer must not enter this breakdown.
 c.execute("""insert into deliveries(period_id,source,tracking_number,buyer_id,market_id,
             product_raw,product_norm,price,base_commission_usd,status)
-            values(?,'GLOBAL','OTHER-BUYER',?,?,?,35,50,'OK')""",
+            values(?,'GLOBAL','OTHER-BUYER',?,?,?,?,35,50,'OK')""",
           (pid,other,rdc,"Test Speaker",app.norm("Test Speaker")))
 c.commit()
 c.close()
@@ -70,7 +70,8 @@ assert "View breakdown" in html
 assert "10.00 / 12.00 USD" in html
 assert "40.00 / 50.00 MAD" in html
 assert "3 DLV" in html and "2 DLV" in html
-assert "5 DLV" in html and "4 DLV" not in html.split("Single Item")[-1].split("</tr>")[0] or True
+assert "5 DLV" in html
+assert "4 deliveries" in html
 assert "Commission / 1 PC" in html
 print("PASS: actual per-rate delivery counts, market/buyer separation and expandable product detail UI")
 tmp.cleanup()
