@@ -118,7 +118,7 @@ def nav(pid=None):
         links=[('My Dashboard',f'/buyer/{pid}/{bid}','◎'),('Months',f'/my-periods/{pid}','▦')]
         extras=''
     else:
-        links=[('Dashboard',f'/dashboard/{pid}','⌂'),('Months',f'/periods/{pid}','▦'),('Media Buyers',f'/buyers/{pid}','◎'),('Import Center',f'/imports/{pid}','⇧'),('USDT & Adjustments',f'/adjustments/{pid}','₮'),('Products',f'/products/{pid}','◇'),('Commission History',f'/commission-rules/{pid}','◷'),('African Upsells',f'/african-upsells/{pid}','✓'),('Remises Review',f'/remises/{pid}','%'),('City Mapping',f'/cities/{pid}','⌖'),('Review Center',f'/review/{pid}','!'),('Rates & Rules',f'/settings/{pid}','⚙'),('Export Excel',f'/export/{pid}','↓')]
+        links=[('Dashboard',f'/dashboard/{pid}','⌂'),('Months',f'/periods/{pid}','▦'),('Media Buyers',f'/buyers/{pid}','◎'),('Import Center',f'/imports/{pid}','⇧'),('USDT & Adjustments',f'/adjustments/{pid}','₮'),('Products',f'/products/{pid}','◇'),('Commission History',f'/commission-rules/{pid}','◷'),('African Upsells',f'/african-upsells/{pid}','✓'),('Remises Review',f'/remises/{pid}','%'),('Credit History',f'/credits/{pid}','◈'),('City Mapping',f'/cities/{pid}','⌖'),('Review Center',f'/review/{pid}','!'),('Rates & Rules',f'/settings/{pid}','⚙'),('Export Excel',f'/export/{pid}','↓')]
         if role=='ADMIN': links.append(('Users & Roles',f'/users/{pid}','♙'))
         extras='<div class="nav-sep"></div><a href="/new"><span>＋</span>New Month</a>'
     return f'''<aside class="sidebar">{logo()}<nav>{''.join(f'<a href="{url}"><span>{icon}</span>{title}</a>' for title,url,icon in links)}{extras}<a href="/logout"><span>↗</span>Logout</a></nav><div class="sidebar-foot"><b>{esc(u.get('name') or 'Private workspace')}</b><span>{esc(role_label(role))} · YOUSSEF.COM v9.4</span></div></aside>'''
@@ -357,64 +357,207 @@ def offers_page(pid,product_id,error=''):
 
 def remises_page(pid):
     rows=remise_rows(pid)
-    total=sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='APPROVED')
-    body=f'<section class="hero"><div><h1>Remises review</h1><p>Only approved price gaps are deducted at 80%. Approved total: {money(total)} MAD; deduction: {money(total*.8)} MAD.</p></div></section>'
-    # Build filter choices from this month's actual review rows, not the full product catalog.
+    p=period(pid)
+    settings=db()
+    try:
+        config=settings.execute('select remise_pct from settings where period_id=?',(pid,)).fetchone()
+        remise_pct=float(config['remise_pct'] if config else .8)
+    finally:settings.close()
+    approved=sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='APPROVED')
+    detected=sum(float(r['gap_mad'] or 0) for r in rows)
+    body=f'''<section class="hero"><div><span class="eyebrow">Controlled discounts</span><h1>Remises review</h1>
+      <p>Local currency gaps convert to MAD using the rate applied to each delivery.
+      Only approved remises reduce buyer payouts at {remise_pct*100:.0f}%.
+      All totals update with your media buyer, product, status and search filters.</p></div></section>'''
     buyers=sorted({str(r['buyer'] or '') for r in rows if r['buyer']},key=str.casefold)
     products=sorted({str(r['product'] or '') for r in rows if r['product']},key=str.casefold)
-    buyer_options=''.join(f'<option value="{esc(name)}">{esc(name)}</option>' for name in buyers)
-    product_options=''.join(f'<option value="{esc(name)}">{esc(name)}</option>' for name in products)
+    buyers_html=''.join(f'<option value="{esc(n)}">{esc(n)}</option>' for n in buyers)
+    products_html=''.join(f'<option value="{esc(n)}">{esc(n)}</option>' for n in products)
+    markets={}
+    for row in rows:
+        markets[row['market']]=(row['market_name'],row['currency'])
+    countries=''.join(f'''<tr data-country-totals="{esc(code)}"><td><strong>{esc(name)}</strong></td><td>{esc(currency)}</td>
+        <td class="num" data-count>0</td><td class="num" data-local>0.00</td>
+        <td class="num" data-mad>0.00 MAD</td><td class="num" data-approved>0.00 MAD</td>
+        <td class="num" data-deduction>0.00 MAD</td></tr>'''
+        for code,(name,currency) in sorted(markets.items(),key=lambda x:x[1][0]))
     filters=f'''<div class="panel" style="margin-bottom:16px">
-      <div class="panel-head"><h2>Search &amp; filter remises</h2><span id="remises-visible-count" class="pill">{len(rows)} / {len(rows)} orders</span></div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
-        <label style="flex:2;min-width:220px">Search tracking, media buyer or product
-          <input id="remises-search" type="search" autocomplete="off" placeholder="Search tracking, buyer, product..." aria-label="Search remises">
-        </label>
-        <label style="flex:1;min-width:170px">Media buyer
-          <select id="remises-buyer" aria-label="Filter remises by media buyer"><option value="">All media buyers</option>{buyer_options}</select>
-        </label>
-        <label style="flex:1;min-width:170px">Product
-          <select id="remises-product" aria-label="Filter remises by product"><option value="">All products</option>{product_options}</select>
-        </label>
+      <div class="panel-head"><h2>Search &amp; filter remises</h2><span class="pill" id="remises-visible-count">{len(rows)} / {len(rows)} orders</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end">
+        <label style="flex:2;min-width:220px">Search tracking, buyer or product
+          <input type="search" id="remises-search" placeholder="Tracking, media buyer, product..." autocomplete="off"></label>
+        <label style="flex:1;min-width:175px">Media buyer
+          <select id="remises-buyer"><option value="">All media buyers</option>{buyers_html}</select></label>
+        <label style="flex:1;min-width:175px">Product
+          <select id="remises-product"><option value="">All products</option>{products_html}</select></label>
         <label style="flex:1;min-width:140px">Status
-          <select id="remises-status" aria-label="Filter remises by status"><option value="">All statuses</option><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select>
-        </label>
-        <button type="button" class="btn secondary" id="remises-clear" style="height:42px">Clear filters</button>
+          <select id="remises-status"><option value="">All statuses</option><option value="PENDING">Pending</option>
+          <option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select></label>
+        <button type="button" class="btn secondary" id="remises-clear">Clear filters</button>
+      </div></div>'''
+    summary=f'''<div class="panel"><div class="panel-head"><div><span class="eyebrow">Filtered totals</span>
+      <h2>Remises by country &amp; currency</h2></div><span class="pill">Deduction rate: {remise_pct*100:.0f}%</span></div>
+      <div class="kpis four" style="margin-bottom:15px">
+        <div class="kpi blue"><span>Total detected MAD</span><strong id="remises-total-mad">{money(detected)}</strong>
+          <small>All visible review items</small></div>
+        <div class="kpi amber"><span>Approved MAD</span><strong id="remises-approved-mad">{money(approved)}</strong>
+          <small>Approved review items only</small></div>
+        <div class="kpi coral"><span>Actual deduction MAD</span><strong id="remises-deduction-mad">{money(approved*remise_pct)}</strong>
+          <small>Approved × {remise_pct*100:.0f}%</small></div>
+        <div class="kpi green"><span>Local currencies</span><strong id="remises-currencies-count">{len(set(r['currency'] for r in rows))}</strong>
+          <small>Across filtered countries</small></div>
       </div>
-    </div>'''
-    trs=''.join(f'''<tr data-remise-row data-buyer="{esc(r['buyer'])}" data-product="{esc(r['product'])}" data-status="{esc(r['decision'])}" data-search="{esc(' '.join(str(r[k] or '') for k in ('tracking_number','buyer','product')))}"><td>{esc(r['tracking_number'])}</td><td>{esc(r['buyer'])}</td><td>{esc(r['product'])}</td><td>{money(r['delivered_price'])}</td><td>{money(r['reference_price'])}</td><td>{money(r['gap_local'])}</td><td>{money(r['gap_mad'])} MAD</td><td>{esc(r['decision'])}</td><td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{r['id']}"><button class="btn compact-btn" name="decision" value="APPROVED">Approve</button><button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button></form></td></tr>''' for r in rows)
-    empty='<tr id="remises-empty" style="display:none"><td colspan="9" class="empty">No remises match your filters. Try clearing the search or selecting another buyer/product.</td></tr>'
-    table='<div class="panel"><div class="table-wrap"><table><tr><th>Tracking</th><th>Buyer</th><th>Product</th><th>Delivered</th><th>Reference</th><th>Gap</th><th>MAD gap</th><th>Status</th><th>Review</th></tr>'+trs+empty+'</table></div></div>'
+      <div id="remises-currency-totals" class="muted" style="margin-bottom:12px" aria-live="polite"></div>
+      <div class="table-wrap"><table><thead><tr><th>Country</th><th>Currency</th><th class="num">Rows</th>
+      <th class="num">Total gap (local)</th><th class="num">Total gap MAD</th>
+      <th class="num">Approved MAD</th><th class="num">Actual deduction MAD</th></tr></thead>
+      <tbody>{countries if countries else '<tr><td colspan="7" class="empty">No remise review records this month.</td></tr>'}</tbody></table></div>
+      <p class="muted" style="margin-top:12px">MAD totals use the stored rate per delivered order, which is also used in payouts.
+      If the configured currency rate changed later, run Sync Calculations in Products before comparing historical MAD totals.
+      Pending and rejected remises do not reduce payouts.</p></div>'''
+    entries=[]
+    for row in rows:
+        mismatch=(' <small class="muted">Rate changed since calculation</small>' if row['rate_changed'] else '')
+        rate=(f'{money(row["applied_rate"])} MAD / {esc(row["currency"])}'+mismatch)
+        entries.append(f'''<tr data-remise-row data-market="{esc(row['market'])}"
+           data-currency="{esc(row['currency'])}" data-local-gap="{float(row['gap_local'] or 0):.6f}"
+           data-mad-gap="{float(row['gap_mad'] or 0):.6f}" data-buyer="{esc(row['buyer'])}"
+           data-product="{esc(row['product'])}" data-status="{esc(row['decision'])}"
+           data-search="{esc(' '.join(str(row[k] or '') for k in ('tracking_number','buyer','product')))}">
+           <td>{esc(row['tracking_number'])}</td><td>{esc(row['buyer'])}</td>
+           <td>{esc(row['product'])}</td><td>{esc(row['market_name'])}</td>
+           <td class="num">{money(row['delivered_price'])}</td>
+           <td class="num">{money(row['reference_price'])}</td>
+           <td class="num">{money(row['gap_local'])} {esc(row['currency'])}</td>
+           <td>{rate}</td><td class="num">{money(row['gap_mad'])} MAD</td>
+           <td>{esc(row['decision'])}</td>
+           <td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{row['id']}">
+             <button class="btn compact-btn" name="decision" value="APPROVED">Approve</button>
+             <button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button>
+           </form></td></tr>''')
+    empty='''<tr id="remises-empty" style="display:none"><td colspan="11" class="empty">
+      No remises match your filters.</td></tr>'''
+    table=f'''<div class="panel"><div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Buyer</th>
+      <th>Product</th><th>Country</th><th>Delivered</th><th>Reference</th><th>Gap (local)</th>
+      <th>Applied rate</th><th>MAD gap</th><th>Status</th><th>Review</th></tr></thead>
+      <tbody>{''.join(entries)}{empty}</tbody></table></div></div>'''
     script="""<script>
     (function(){
-      const search=document.getElementById('remises-search');
-      const buyer=document.getElementById('remises-buyer');
-      const product=document.getElementById('remises-product');
-      const status=document.getElementById('remises-status');
-      const clear=document.getElementById('remises-clear');
-      const counter=document.getElementById('remises-visible-count');
-      const empty=document.getElementById('remises-empty');
-      const entries=Array.from(document.querySelectorAll('[data-remise-row]'));
-      const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().trim();
+      const q=document.getElementById('remises-search'),buyer=document.getElementById('remises-buyer'),
+        product=document.getElementById('remises-product'),status=document.getElementById('remises-status');
+      const items=Array.from(document.querySelectorAll('[data-remise-row]'));
+      const totals=Array.from(document.querySelectorAll('[data-country-totals]'));
+      const pct=__PCT__;
+      const number=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+      const normalized=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
       function filterRows(){
-        const q=normalize(search.value),b=buyer.value,p=product.value,s=status.value;
-        let visible=0;
-        for(const tr of entries){
-          const matches=(!q||normalize(tr.dataset.search).includes(q))
-            &&(!b||tr.dataset.buyer===b)&&(!p||tr.dataset.product===p)
-            &&(!s||tr.dataset.status===s);
-          tr.style.display=matches?'':'none';
-          if(matches) visible++;
+        const search=normalized(q.value),b=buyer.value,p=product.value,st=status.value;
+        const country=new Map(),currency=new Map();
+        let shown=0,mad=0,approved=0,discount=0;
+        for(const tr of items){
+          const show=(!search||normalized(tr.dataset.search).includes(search))&&(!b||tr.dataset.buyer===b)
+            &&(!p||tr.dataset.product===p)&&(!st||tr.dataset.status===st);
+          tr.style.display=show?'':'none';
+          if(!show)continue;
+          shown++;
+          const code=tr.dataset.market,cur=tr.dataset.currency,local=Number(tr.dataset.localGap)||0,
+                value=Number(tr.dataset.madGap)||0,ok=tr.dataset.status==='APPROVED';
+          if(!country.has(code))country.set(code,{rows:0,local:0,mad:0,approved:0});
+          const cell=country.get(code);cell.rows++;cell.local+=local;cell.mad+=value;
+          if(ok)cell.approved+=value;
+          currency.set(cur,(currency.get(cur)||0)+local);
+          mad+=value;if(ok)approved+=value;
         }
-        counter.textContent=visible+' / '+entries.length+' orders';
-        empty.style.display=visible?'none':'';
+        discount=approved*pct;
+        document.getElementById('remises-visible-count').textContent=shown+' / '+items.length+' orders';
+        document.getElementById('remises-empty').style.display=shown?'none':'';
+        document.getElementById('remises-total-mad').textContent=number(mad);
+        document.getElementById('remises-approved-mad').textContent=number(approved);
+        document.getElementById('remises-deduction-mad').textContent=number(discount);
+        document.getElementById('remises-currencies-count').textContent=currency.size;
+        document.getElementById('remises-currency-totals').textContent=currency.size?
+          'Local totals: '+Array.from(currency.entries()).sort((a,b)=>a[0].localeCompare(b[0]))
+            .map(([k,v])=>number(v)+' '+k).join(' · '):'No local-currency totals for this filter';
+        for(const tr of totals){
+          const v=country.get(tr.dataset.countryTotals);
+          tr.style.display=v?'':'none';
+          if(!v)continue;
+          tr.querySelector('[data-count]').textContent=v.rows;
+          tr.querySelector('[data-local]').textContent=number(v.local);
+          tr.querySelector('[data-mad]').textContent=number(v.mad)+' MAD';
+          tr.querySelector('[data-approved]').textContent=number(v.approved)+' MAD';
+          tr.querySelector('[data-deduction]').textContent=number(v.approved*pct)+' MAD';
+        }
       }
-      [search,buyer,product,status].forEach(el=>el.addEventListener(el===search?'input':'change',filterRows));
-      clear.addEventListener('click',()=>{search.value='';buyer.value='';product.value='';status.value='';filterRows();search.focus();});
+      [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',redraw));
+      document.getElementById('remises-clear').addEventListener('click',()=>{
+        q.value='';buyer.value='';product.value='';status.value='';filterRows();q.focus();
+      });
       filterRows();
     })();
-    </script>"""
-    return page('Remises',body+filters+table+script,period(pid))
+    </script>""".replace('__PCT__',str(remise_pct))
+    return page('Remises',body+filters+summary+table+script,p)
+
+
+def credit_history_page(pid):
+    p=period(pid)
+    ledger=credit_ledger(pid)
+    outstanding=sum(r['current_credit'] for r in ledger)
+    created=sum(r['total_created'] for r in ledger)
+    repaid=sum(r['total_repaid'] for r in ledger)
+    count=sum(1 for r in ledger if r['current_credit']>0.005)
+    cards=[]
+    for row in sorted(ledger,key=lambda r:(-r['current_credit'],r['buyer']['name'])):
+        b=row['buyer']
+        periods=[]
+        for d in row['history']:
+            if not (d['opening']>0.005 or d['new_credit']>0.005 or d['repaid']>0.005 or d['closing']>0.005):
+                continue
+            periods.append(f'''<tr><td>{esc(d['month'])}</td>
+             <td class="num">{money(d['opening'])}</td><td class="num">{money(d['available'])}</td>
+             <td class="num">{money(d['new_credit'])}</td><td class="num">{money(d['repaid'])}</td>
+             <td class="num"><strong>{money(d['closing'])}</strong></td></tr>''')
+        if not periods:continue
+        cards.append(f'''<details class="panel" data-credit-buyer="{esc(b['name'])}" style="margin-bottom:12px">
+          <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px">
+            <div><strong>{esc(b['name'])}</strong><small style="display:block;color:var(--muted)">
+              Total accumulated: {money(row['total_created'])} MAD · Repaid: {money(row['total_repaid'])} MAD</small></div>
+            <span class="pill">{money(row['current_credit'])} MAD outstanding</span>
+          </summary>
+          <div class="table-wrap" style="margin-top:14px"><table><thead><tr>
+            <th>Month</th><th class="num">Opening credit MAD</th><th class="num">Before carry MAD</th>
+            <th class="num">New credit MAD</th><th class="num">Credit repaid MAD</th>
+            <th class="num">Closing credit MAD</th></tr></thead>
+            <tbody>{''.join(periods)}</tbody></table></div>
+          <p class="muted" style="margin-top:12px">Credit repaid is the portion of the month's positive amount used to reduce existing debt.
+          The remaining credit is carried into the next month automatically.</p></details>''')
+    list_html=''.join(cards) or '<div class="panel"><p class="muted">No accumulated credit recorded up to this month.</p></div>'
+    body=f'''<section class="hero"><div><span class="eyebrow">Cross-month financial control</span>
+      <h1>Credit History</h1><p>Accumulated debt by media buyer, month by month.
+      This is a read-only view of existing payout and carry-forward calculations.</p></div></section>
+      <div class="kpis three" style="margin-bottom:18px">
+        <div class="kpi coral"><span>Total outstanding credit</span><strong>{money(outstanding)} MAD</strong>
+          <small>Across all media buyers</small></div>
+        <div class="kpi amber"><span>Total newly accumulated</span><strong>{money(created)} MAD</strong>
+          <small>Historical shortfalls</small></div>
+        <div class="kpi green"><span>Credit recovered</span><strong>{money(repaid)} MAD</strong>
+          <small>Paid down through later positive commissions</small></div></div>
+      <div class="panel" style="margin-bottom:16px"><div class="panel-head">
+        <h2>Media buyer credit balances</h2><span class="pill">{count} with outstanding credit</span></div>
+        <label>Find media buyer<input id="credit-search" type="search" placeholder="Search by name..."
+          autocomplete="off"></label>
+        <p class="muted">Opening credit + new credit − recovered credit = closing balance.
+        The amount before carry is the month's commission/bonus result after normal deductions but before applying older credit.
+        Credits are never deducted twice.</p></div>{list_html}
+      <script>(function(){{
+         const input=document.getElementById('credit-search');
+         const cards=Array.from(document.querySelectorAll('[data-credit-buyer]'));
+         input.addEventListener('input',()=>{{
+           const q=input.value.toLowerCase().trim();
+           cards.forEach(x=>x.style.display=x.dataset.creditBuyer.toLowerCase().includes(q)?'':'none');
+         }});
+      }})();</script>'''
+    return page('Credit History',body,p)
 
 def commission_rules_page(pid,product_id=None,error=''):
     p=period(pid);c=db()
@@ -527,7 +670,7 @@ class H(BaseHTTPRequestHandler):
             _,_,pid,bid=path.split('/');pid=int(pid);bid=int(bid)
             if is_viewer() and int(request_user().get('buyer_id') or 0)!=bid:return self.forbidden('You can only view your own media-buyer dashboard')
             return self.out(buyer_page(pid,bid))
-        if is_viewer() and any(path.startswith(x) for x in ('/settings/','/adjustments/','/cities/','/african-upsells/','/review/','/imports/','/commission-rules/','/products/','/export/')):return self.forbidden('Read-only viewer account')
+        if is_viewer() and any(path.startswith(x) for x in ('/settings/','/adjustments/','/cities/','/african-upsells/','/review/','/imports/','/commission-rules/','/products/','/export/','/credits/')):return self.forbidden('Read-only viewer account')
         if path.startswith('/settings/'):return self.out(settings_page(int(path.split('/')[-1])))
         if path.startswith('/adjustments/'):return self.out(adjustments_page(int(path.split('/')[-1])))
         if path.startswith('/cities/'):return self.out(cities_page(int(path.split('/')[-1])))
@@ -537,6 +680,9 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/commission-rules/'):
             parts=path.strip('/').split('/');pid=int(parts[1]);product_id=int(parts[2]) if len(parts)>2 else None;return self.out(commission_rules_page(pid,product_id))
         if path.startswith('/offers/'):return self.out(offers_page(int(path.split('/')[2]),int(path.split('/')[3])))
+        if path.startswith('/credits/'):
+            if is_viewer():return self.forbidden('Read-only viewer account')
+            return self.out(credit_history_page(int(path.split('/')[-1])))
         if path.startswith('/remises/'):return self.out(remises_page(int(path.split('/')[-1])))
         if path.startswith('/products/'):return self.out(products_page(int(path.split('/')[-1])))
         if path.startswith('/export/'):

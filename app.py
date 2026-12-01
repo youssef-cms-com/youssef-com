@@ -595,7 +595,42 @@ def sync_all_product_deliveries():
     return report
 
 def remise_rows(period_id):
-    c=db();rows=c.execute("""select r.*,d.tracking_number,d.delivery_date,d.product_raw,b.name buyer,p.name product,m.code market from remise_reviews r join deliveries d on d.id=r.delivery_id join buyers b on b.id=r.buyer_id join products p on p.id=r.product_id join markets m on m.id=d.market_id where r.period_id=? order by r.decision desc,r.id desc""",(period_id,)).fetchall();c.close();return [dict(r) for r in rows]
+    """Read saved remise decisions with native-price currency and applied conversion.
+
+    The stored rate and MAD gap are financial snapshots used by buyer_calc.
+    Current configured rates are also returned for visibility; new rates only
+    enter historical payouts when the existing product sync recalculates them.
+    """
+    c=db()
+    try:
+        ensure_currency_rates(c)
+        rows=c.execute("""select r.*,d.tracking_number,d.delivery_date,d.product_raw,
+            b.name buyer,p.name product,m.code market,m.name market_name,
+            cr.mad_rate configured_rate
+            from remise_reviews r join deliveries d on d.id=r.delivery_id
+            join buyers b on b.id=r.buyer_id
+            join products p on p.id=r.product_id
+            join markets m on m.id=d.market_id
+            left join currency_rates cr on cr.currency=case m.code
+              when 'MAROC' then 'MAD' when 'RDC' then 'USD' when 'MALI' then 'XOF'
+              when 'GUINEE' then 'GNF' when 'CONGO' then 'XAF'
+              when 'CAMEROUN' then 'XAF' when 'TOGO' then 'XOF'
+              when 'BENIN' then 'XOF' when 'GABON' then 'XAF'
+              when 'TCHAD' then 'XAF' when 'BURKINA_FASO' then 'XOF'
+              when 'LEBANON' then 'USD' when 'TUNISIA' then 'TND' else 'MAD' end
+            where r.period_id=? order by r.decision desc,r.id desc""",
+            (period_id,)).fetchall()
+        out=[]
+        for row in rows:
+            d=dict(row)
+            d['currency']=MARKET_CURRENCY.get(d['market'],'MAD')
+            d['applied_rate']=float(d['rate_mad'] or 0)
+            d['configured_rate']=float(d['configured_rate']) if d['configured_rate'] is not None else None
+            d['rate_changed']=(d['configured_rate'] is not None
+                and abs(d['configured_rate']-d['applied_rate'])>0.0000005)
+            out.append(d)
+        return out
+    finally:c.close()
 
 def decide_remise(period_id,ids,decision):
     if decision not in ('APPROVED','REJECTED','PENDING'):raise ValueError('Invalid decision')
@@ -710,6 +745,47 @@ def negative_streak(period_id,buyer_id):
         if neg:streak+=1
         else:break
     return streak,history
+
+
+def credit_ledger(period_id):
+    """Read-only chronological ledger derived from the current payout engine.
+
+    Existing buyer_calc carries forward negative payouts. This view separates
+    fresh monthly shortfalls from repayment of older credit, without posting
+    any new adjustment or changing commissions.
+    """
+    c=db()
+    try:
+        selected=c.execute('select year,month,label from periods where id=?',(period_id,)).fetchone()
+        if not selected:raise ValueError('Month not found')
+        periods=[dict(r) for r in c.execute(
+            'select id,label from periods where (year<? or (year=? and month<=?)) '
+            'order by year,month,id',(selected['year'],selected['year'],selected['month'])).fetchall()]
+        buyers=[dict(r) for r in c.execute('select id,name,status from buyers order by name').fetchall()]
+    finally:c.close()
+    output=[]
+    for buyer in buyers:
+        history=[];total_created=total_paid_down=0.0
+        for p in periods:
+            calc=buyer_calc(p['id'],buyer['id'])
+            opening=max(0.0,float(calc['auto_credit']))
+            before_credit=float(calc['final'])+opening
+            new_credit=max(0.0,-before_credit)
+            paid_down=min(opening,max(0.0,before_credit))
+            closing=max(0.0,opening+new_credit-paid_down)
+            history.append(dict(period_id=p['id'],month=p['label'],opening=opening,
+                available=before_credit,new_credit=new_credit,repaid=paid_down,
+                closing=closing,final=float(calc['final']),
+                gross=float(calc['gross']),bonuses=float(calc['bonus'])))
+            total_created+=new_credit
+            total_paid_down+=paid_down
+        current=history[-1] if history else None
+        if history and (total_created>0.005 or total_paid_down>0.005
+                        or (current and current['closing']>0.005)):
+            output.append(dict(buyer=buyer,history=history,
+                total_created=total_created,total_repaid=total_paid_down,
+                current_credit=current['closing'],period_count=len(history)))
+    return output
 
 
 def buyer_history(period_id,buyer_id):
