@@ -750,10 +750,35 @@ def buyer_calc(period_id,buyer_id,include_history=True):
             auto_credit=max(0.0,-float(prev_calc['final']))
     credit_ded=manual_credit+auto_credit
     gross=total_base_mad+total_upsell; final=gross-usdt_ded_mad+bonus-remise_ded-credit_ded; diff=float(a['usdt_sent'])-total_spend; recon_target=float(a['charges'])+float(a['test_spend'])+float(a['wallet_rest']); recon_gap=diff-recon_target
-    prodrows=c.execute("""select m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0),2) else round(coalesce(d.base_commission_usd,0),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
+    prodrows=c.execute("""select d.market_id,d.product_norm,m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0),2) else round(coalesce(d.base_commission_usd,0),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
+    # Group the same recorded deliveries used in the product totals by their
+    # actual per-delivery base commission (not today's offer or product master).
+    # Group on market_id + product_norm to prevent collisions across markets.
+    breakdown_rows=c.execute("""select d.market_id,d.product_norm,
+        round(case when m.code='MAROC' then coalesce(d.base_commission_mad,0)
+                   else coalesce(d.base_commission_usd,0) end,2) unit_commission,
+        count(*) deliveries
+        from deliveries d join markets m on m.id=d.market_id
+        where d.period_id=? and d.buyer_id=?
+        group by d.market_id,d.product_norm,unit_commission
+        order by unit_commission""",(period_id,buyer_id)).fetchall()
+    breakdowns={}
+    for row in breakdown_rows:
+        key=(row['market_id'],row['product_norm'])
+        breakdowns.setdefault(key,[]).append(
+            {'commission':float(row['unit_commission'] or 0),
+             'deliveries':int(row['deliveries'])})
     products=[]
     for pr in prodrows:
-        q=dict(pr);q['base_generated_mad']=float(q['base_native_mad'] or 0) if q['market_code']=='MAROC' else float(q['base_usd'] or 0)*float(s['other_usd_mad']);q['unit_commissions']=sorted({float(v) for v in (q['unit_commissions'] or '').split(',') if v.strip()});q['unit_currency']='MAD' if q['market_code']=='MAROC' else 'USD';products.append(q)
+        q=dict(pr)
+        q['base_generated_mad']=float(q['base_native_mad'] or 0) if q['market_code']=='MAROC' else float(q['base_usd'] or 0)*float(s['other_usd_mad'])
+        q['unit_currency']='MAD' if q['market_code']=='MAROC' else 'USD'
+        # Exactly the same grouping keys as the main product summary.
+        key=(q['market_id'],q['product_norm'])
+        q['commission_breakdown']=breakdowns.get(key,[])
+        q['unit_commissions']=[entry['commission'] for entry in q['commission_breakdown']]
+        q['breakdown_count']=sum(entry['deliveries'] for entry in q['commission_breakdown'])
+        products.append(q)
     upsell_orders=c.execute('select count(*) cnt from deliveries where period_id=? and buyer_id=? and upsell_mad>0',(period_id,buyer_id)).fetchone()['cnt'];c.close();af_ups=african_upsell_stats(period_id,buyer_id)
     operating_profit=gross-total_spend_mad
     return dict(buyer=dict(b),rows=rows,products=products,deliveries=total_del,morocco_del=morocco_del,africa_del=africa_del,base_usd=total_base_usd,base_mad=total_base_mad,upsell=total_upsell,upsell_orders=upsell_orders,upsell_share=(total_upsell/gross*100 if gross else 0),gross=gross,spend_usd=total_spend,spend_mad=total_spend_mad,operating_profit=operating_profit,net_profit=operating_profit,profit_margin=(operating_profit/gross*100 if gross else 0),bonus=bonus,bonus_africa=mba,bonus_maroc=mbm,bonus_africa_label=lab_a,bonus_maroc_label=lab_m,adj=a,deductible_usdt=net_usdt_sent,deductible_mad=usdt_ded_mad,remise_ded=remise_ded,manual_credit=manual_credit,auto_credit=auto_credit,credit_ded=credit_ded,final=final,carry_forward=max(0.0,-final),recon_gap=recon_gap,settings=dict(s),african_upsells=af_ups)
