@@ -190,7 +190,25 @@ def buyers_page(pid):
 def buyer_page(pid,bid):
     p=period(pid);x=buyer_calc(pid,bid);a=x['adj']; recon='good' if abs(x['recon_gap'])<.01 else 'warn';streak,_=negative_streak(pid,bid);hist=buyer_history(pid,bid)
     country=''.join(f'''<tr><td><strong>{esc(r['market'])}</strong><small>{esc(r['grp'])}</small></td><td class="num">{r['deliveries']}</td><td class="num">{money(r['base_native'])} {r['commission_currency']}</td><td class="num">{money(r['base_mad'])}</td><td class="num">{money(r['upsell_mad'])}</td><td class="num">{money(r['gross_mad'])}</td><td class="num">${money(r['spend_usd'])}</td><td class="num">${money(r['cpd'])}</td><td class="num {'positive' if r['profit_mad']>=0 else 'negative'}"><strong>{money(r['profit_mad'])}</strong></td></tr>''' for r in x['rows']) or '<tr><td colspan="9">No activity.</td></tr>'
-    products=''.join(f'''<tr><td>{esc(r['market'])}</td><td>{esc(r['product'])}</td><td class="num">{r['deliveries']}</td><td class="num">{r['upsell_orders'] or 0}</td><td class="num">{esc(' / '.join(money(v) for v in r['unit_commissions']))} {r['unit_currency']}</td><td class="num">{money(r['base_generated_mad'] or 0)}</td><td class="num">{money(r['upsell_mad'] or 0)}</td></tr>''' for r in x['products'][:150])
+    def unit_commission_cell(row):
+        breakdown=row.get('commission_breakdown') or []
+        unit=esc(row['unit_currency'])
+        if not breakdown:return '<span class="muted">No commission data</span>'
+        if len(breakdown)==1:
+            b=breakdown[0]
+            return f"<strong>{money(b['commission'])} {unit}</strong><small>{b['deliveries']} deliveries</small>"
+        lines=''.join(
+            f'<tr><td class="num">{money(item["commission"])} {unit}</td><td class="num"><strong>{item["deliveries"]} DLV</strong></td></tr>'
+            for item in breakdown)
+        rates=' / '.join(money(item['commission']) for item in breakdown)
+        return (f'<details style="min-width:165px"><summary style="cursor:pointer">'
+                f'<strong>{esc(rates)} {unit}</strong><small>View breakdown ▾</small></summary>'
+                f'<table class="compact-table" style="margin-top:8px"><thead><tr>'
+                f'<th class="num">Commission / 1 PC</th><th class="num">Delivered</th></tr></thead>'
+                f'<tbody>{lines}<tr><td><strong>Total</strong></td>'
+                f'<td class="num"><strong>{row["breakdown_count"]} DLV</strong></td></tr>'
+                f'</tbody></table></details>')
+    products=''.join(f'''<tr><td>{esc(r['market'])}</td><td>{esc(r['product'])}</td><td class="num">{r['deliveries']}</td><td class="num">{r['upsell_orders'] or 0}</td><td>{unit_commission_cell(r)}</td><td class="num">{money(r['base_generated_mad'] or 0)}</td><td class="num">{money(r['upsell_mad'] or 0)}</td></tr>''' for r in x['products'][:150])
     market_chart=bar_chart(x['rows'],'profit_mad',currency=True); delivery_chart=bar_chart(x['rows'],'deliveries')
     commission_donut=donut([('Base commission MAD',x['base_mad'],'#5b8def'),('Upsells MAD',x['upsell'],'#4ec7a5'),('Bonus MAD',x['bonus'],'#f3b35a')],'Generated + bonus',f"{money(x['gross']+x['bonus'])} MAD")
     analysis=[]
