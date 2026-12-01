@@ -13,8 +13,7 @@ function element(id){
 }
 const elements=new Map();
 for(const id of ['remises-search','remises-buyer','remises-product','remises-status','remises-clear',
- 'remises-visible-count','remises-empty','remises-total-mad','remises-approved-mad',
- 'remises-pending-mad','remises-deduction-mad','remises-currency-totals'])
+ 'remises-visible-count','remises-empty','remises-pending-mad','remises-projected-mad','remises-currency-totals'])
  elements.set(id,element(id));
 function order(country,currency,local,mad,buyer,product,status,tracking){
  return {dataset:{market:country,currency,localGap:String(local),madGap:String(mad),
@@ -28,7 +27,7 @@ const orders=[
 ];
 function country(name){
  const cells=new Map();
- for(const key of ['data-count','data-local','data-mad','data-pending','data-approved','data-deduction'])
+ for(const key of ['data-count','data-local','data-pending','data-projected','data-approved','data-deduction'])
    cells.set(key,{textContent:''});
  return {dataset:{countryTotals:name},style:{display:''},
   querySelector(selector){const x=cells.get(selector.slice(1,-1));assert.ok(x,selector);return x;}};
@@ -42,37 +41,43 @@ vm.runInNewContext(script,{document,Map,Array,Number,String}, {timeout:2500});
 const byId=id=>elements.get(id);
 const actual=id=>byId(id).textContent;
 const value=(id,v,event)=>{byId(id).value=v; assert.ok(byId(id).events[event],id+' lacks '+event+' handler');byId(id).events[event]();};
-assert.equal(actual('remises-total-mad'),'52.50');
 assert.equal(actual('remises-pending-mad'),'15.00');
-assert.equal(actual('remises-approved-mad'),'17.50');
-assert.equal(actual('remises-deduction-mad'),'14.00');
+assert.equal(actual('remises-projected-mad'),'12.00');
 assert.equal(actual('remises-visible-count'),'4 / 4 orders');
-assert.match(actual('remises-currency-totals'),/1,500.00 XAF/);
-assert.match(actual('remises-currency-totals'),/30.00 MAD/);
+assert.match(actual('remises-currency-totals'),/1,000.00 XAF/);
+assert.doesNotMatch(actual('remises-currency-totals'),/MAD/);
 assert.equal(countries[0].querySelector('[data-pending]').textContent,'15.00 MAD');
+assert.equal(countries[0].querySelector('[data-projected]').textContent,'12.00 MAD');
+assert.equal(countries[0].querySelector('[data-local]').textContent,'1,000.00');
+assert.equal(countries[1].querySelector('[data-local]').textContent,'0.00');
 value('remises-buyer','A Buyer','change');
 assert.equal(actual('remises-visible-count'),'2 / 4 orders');
-assert.equal(actual('remises-total-mad'),'22.50');
 assert.equal(actual('remises-pending-mad'),'15.00');
-assert.equal(actual('remises-approved-mad'),'7.50');
-assert.equal(actual('remises-deduction-mad'),'6.00');
+assert.equal(actual('remises-projected-mad'),'12.00');
 assert.equal(countries[1].style.display,'none');
 value('remises-product','Headphones','change');
-assert.equal(actual('remises-total-mad'),'7.50');
 assert.equal(actual('remises-pending-mad'),'0.00');
+assert.equal(actual('remises-projected-mad'),'0.00');
 value('remises-status','PENDING','change');
 assert.equal(actual('remises-visible-count'),'0 / 4 orders');
-assert.equal(actual('remises-total-mad'),'0.00');
+assert.equal(actual('remises-pending-mad'),'0.00');
+assert.equal(actual('remises-projected-mad'),'0.00');
 assert.equal(byId('remises-empty').style.display,'');
 value('remises-status','','change');
 value('remises-product','','change');
 value('remises-search','a-1','input');
-assert.equal(actual('remises-total-mad'),'15.00');
 assert.equal(actual('remises-pending-mad'),'15.00');
-assert.equal(actual('remises-approved-mad'),'0.00');
+assert.equal(actual('remises-projected-mad'),'12.00');
 byId('remises-clear').events.click();
 assert.equal(actual('remises-visible-count'),'4 / 4 orders');
-assert.equal(actual('remises-total-mad'),'52.50');
+assert.equal(actual('remises-pending-mad'),'15.00');
+assert.equal(actual('remises-projected-mad'),'12.00');
 assert.equal(byId('remises-buyer').value,'');
 assert.equal(byId('remises-search').value,'');
-console.log('PASS: browser JS initial totals, pending, country/currency, buyer, product, status, search and clear filters');
+value('remises-buyer','B Buyer','change');
+assert.equal(actual('remises-pending-mad'),'0.00');
+assert.equal(actual('remises-projected-mad'),'0.00');
+assert.equal(actual('remises-visible-count'),'2 / 4 orders');
+assert.equal(countries[0].style.display,'none');
+assert.equal(countries[1].querySelector('[data-local]').textContent,'0.00');
+console.log('PASS: pending-only MAD and projected 80%, rejected excluded, buyer/product/status/search, reset and country currency totals');
