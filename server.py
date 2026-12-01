@@ -363,12 +363,13 @@ def remises_page(pid):
         config=settings.execute('select remise_pct from settings where period_id=?',(pid,)).fetchone()
         remise_pct=float(config['remise_pct'] if config else .8)
     finally:settings.close()
+    pending_total=sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='PENDING')
     approved=sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='APPROVED')
-    detected=sum(float(r['gap_mad'] or 0) for r in rows)
     body=f'''<section class="hero"><div><span class="eyebrow">Controlled discounts</span><h1>Remises review</h1>
       <p>Local currency gaps convert to MAD using the rate applied to each delivery.
       Only approved remises reduce buyer payouts at {remise_pct*100:.0f}%.
-      All totals update with your media buyer, product, status and search filters.</p></div></section>'''
+      Pending remises and their projected 80% deduction update with every search or filter.
+      Rejected remises remain visible in red but are excluded from pending totals.</p></div></section>'''
     buyers=sorted({str(r['buyer'] or '') for r in rows if r['buyer']},key=str.casefold)
     products=sorted({str(r['product'] or '') for r in rows if r['product']},key=str.casefold)
     buyers_html=''.join(f'<option value="{esc(n)}">{esc(n)}</option>' for n in buyers)
@@ -378,8 +379,8 @@ def remises_page(pid):
         markets[row['market']]=(row['market_name'],row['currency'])
     countries=''.join(f'''<tr data-country-totals="{esc(code)}"><td><strong>{esc(name)}</strong></td><td>{esc(currency)}</td>
         <td class="num" data-count>0</td><td class="num" data-local>0.00</td>
-        <td class="num" data-mad>0.00 MAD</td><td class="num" data-pending>0.00 MAD</td><td class="num" data-approved>0.00 MAD</td>
-        <td class="num" data-deduction>0.00 MAD</td></tr>'''
+        <td class="num" data-pending>0.00 MAD</td><td class="num" data-projected>0.00 MAD</td>
+        <td class="num" data-approved>0.00 MAD</td><td class="num" data-deduction>0.00 MAD</td></tr>'''
         for code,(name,currency) in sorted(markets.items(),key=lambda x:x[1][0]))
     filters=f'''<div class="panel" style="margin-bottom:16px">
       <div class="panel-head"><h2>Search &amp; filter remises</h2><span class="pill" id="remises-visible-count">{len(rows)} / {len(rows)} orders</span></div>
@@ -397,29 +398,29 @@ def remises_page(pid):
       </div></div>'''
     summary=f'''<div class="panel"><div class="panel-head"><div><span class="eyebrow">Filtered totals</span>
       <h2>Remises by country &amp; currency</h2></div><span class="pill">Deduction rate: {remise_pct*100:.0f}%</span></div>
-      <div class="kpis four" style="margin-bottom:15px">
-        <div class="kpi blue"><span>Total MAD (all statuses)</span><strong id="remises-total-mad">{money(detected)}</strong>
-          <small>Pending + Approved + Rejected</small></div>
-        <div class="kpi amber"><span>Approved MAD</span><strong id="remises-approved-mad">{money(approved)}</strong>
-          <small>Approved review items only</small></div>
-        <div class="kpi coral"><span>Actual deduction MAD</span><strong id="remises-deduction-mad">{money(approved*remise_pct)}</strong>
-          <small>Approved × {remise_pct*100:.0f}%</small></div>
-        <div class="kpi green"><span>Pending MAD</span><strong id="remises-pending-mad">{money(sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='PENDING'))}</strong>
-          <small>Awaiting review; not yet deducted</small></div>
+      <div class="kpis two" style="margin-bottom:15px">
+        <div class="kpi amber"><span>Pending Remises MAD</span><strong id="remises-pending-mad">{money(pending_total)}</strong>
+          <small>Only pending — rejected and approved excluded</small></div>
+        <div class="kpi coral"><span>80% of Pending MAD</span><strong id="remises-projected-mad">{money(pending_total*remise_pct)}</strong>
+          <small>Potential deduction if pending items are approved; not yet deducted</small></div>
       </div>
       <div id="remises-currency-totals" class="muted" style="margin-bottom:12px" aria-live="polite"></div>
       <div class="table-wrap"><table><thead><tr><th>Country</th><th>Currency</th><th class="num">Rows</th>
-      <th class="num">Total gap (local)</th><th class="num">Total gap MAD (all statuses)</th><th class="num">Pending MAD</th>
-      <th class="num">Approved MAD</th><th class="num">Actual deduction MAD</th></tr></thead>
+      <th class="num">Pending gap (local)</th><th class="num">Pending MAD</th>
+      <th class="num">80% Pending MAD</th><th class="num">Approved MAD</th>
+      <th class="num">Approved deduction MAD</th></tr></thead>
       <tbody>{countries if countries else '<tr><td colspan="7" class="empty">No remise review records this month.</td></tr>'}</tbody></table></div>
-      <p class="muted" style="margin-top:12px">MAD totals use the stored rate per delivered order, which is also used in payouts.
+      <p class="muted" style="margin-top:12px">Country and currency totals count only PENDING remises; approved amounts are shown separately for accounting.
       If the configured currency rate changed later, run Sync Calculations in Products before comparing historical MAD totals.
-      Pending and rejected remises do not reduce payouts.</p></div>'''
+      Pending and rejected remises do not reduce payouts. The 80% pending amount is a projection only.</p></div>'''
     entries=[]
     for row in rows:
         mismatch=(' <small class="muted">Rate changed since calculation</small>' if row['rate_changed'] else '')
         rate=(f'{money(row["applied_rate"])} MAD / {esc(row["currency"])}'+mismatch)
-        entries.append(f'''<tr data-remise-row data-market="{esc(row['market'])}"
+        rejected_style='background:#fff0f0;color:#9f2626;' if row['decision']=='REJECTED' else ''
+        rejected_label=('<strong style="color:#b91c1c">REJECTED</strong>'
+                        if row['decision']=='REJECTED' else esc(row['decision']))
+        entries.append(f'''<tr data-remise-row style="{rejected_style}" data-market="{esc(row['market'])}"
            data-currency="{esc(row['currency'])}" data-local-gap="{float(row['gap_local'] or 0):.6f}"
            data-mad-gap="{float(row['gap_mad'] or 0):.6f}" data-buyer="{esc(row['buyer'])}"
            data-product="{esc(row['product'])}" data-status="{esc(row['decision'])}"
@@ -430,7 +431,7 @@ def remises_page(pid):
            <td class="num">{money(row['reference_price'])}</td>
            <td class="num">{money(row['gap_local'])} {esc(row['currency'])}</td>
            <td>{rate}</td><td class="num">{money(row['gap_mad'])} MAD</td>
-           <td>{esc(row['decision'])}</td>
+           <td>{rejected_label}</td>
            <td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{row['id']}">
              <button class="btn compact-btn" name="decision" value="APPROVED">Approve</button>
              <button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button>
@@ -453,7 +454,7 @@ def remises_page(pid):
       function filterRows(){
         const search=normalized(q.value),b=buyer.value,p=product.value,st=status.value;
         const country=new Map(),currency=new Map();
-        let shown=0,mad=0,pending=0,approved=0,discount=0;
+        let shown=0,pending=0,approved=0;
         for(const tr of items){
           const show=(!search||normalized(tr.dataset.search).includes(search))&&(!b||tr.dataset.buyer===b)
             &&(!p||tr.dataset.product===p)&&(!st||tr.dataset.status===st);
@@ -462,32 +463,32 @@ def remises_page(pid):
           shown++;
           const code=tr.dataset.market,cur=tr.dataset.currency,local=Number(tr.dataset.localGap)||0,
                 value=Number(tr.dataset.madGap)||0,ok=tr.dataset.status==='APPROVED',waiting=tr.dataset.status==='PENDING';
-          if(!country.has(code))country.set(code,{rows:0,local:0,mad:0,pending:0,approved:0});
-          const cell=country.get(code);cell.rows++;cell.local+=local;cell.mad+=value;
+          if(!country.has(code))country.set(code,{rows:0,local:0,pending:0,approved:0});
+          const cell=country.get(code);
           if(ok)cell.approved+=value;
-          if(waiting)cell.pending+=value;
-          currency.set(cur,(currency.get(cur)||0)+local);
-          mad+=value;if(ok)approved+=value;if(waiting)pending+=value;
+          if(waiting){
+            cell.rows++;cell.local+=local;cell.pending+=value;
+            currency.set(cur,(currency.get(cur)||0)+local);
+            pending+=value;
+          }
+          if(ok)approved+=value;
         }
-        discount=approved*pct;
-        document.getElementById('remises-visible-count').textContent=shown+' / '+items.length+' orders';
+         document.getElementById('remises-visible-count').textContent=shown+' / '+items.length+' orders';
         document.getElementById('remises-empty').style.display=shown?'none':'';
-        document.getElementById('remises-total-mad').textContent=number(mad);
-        document.getElementById('remises-approved-mad').textContent=number(approved);
         document.getElementById('remises-pending-mad').textContent=number(pending);
-        document.getElementById('remises-deduction-mad').textContent=number(discount);
+        document.getElementById('remises-projected-mad').textContent=number(pending*pct);
         
         document.getElementById('remises-currency-totals').textContent=currency.size?
-          'Local totals: '+Array.from(currency.entries()).sort((a,b)=>a[0].localeCompare(b[0]))
-            .map(([k,v])=>number(v)+' '+k).join(' · '):'No local-currency totals for this filter';
+          'Pending local totals: '+Array.from(currency.entries()).sort((a,b)=>a[0].localeCompare(b[0]))
+            .map(([k,v])=>number(v)+' '+k).join(' · '):'No pending local-currency totals for this filter';
         for(const tr of totals){
           const v=country.get(tr.dataset.countryTotals);
-          tr.style.display=v?'':'none';
+          tr.style.display=(v&&(v.rows>0||v.approved>0))?'':'none';
           if(!v)continue;
           tr.querySelector('[data-count]').textContent=v.rows;
           tr.querySelector('[data-local]').textContent=number(v.local);
-          tr.querySelector('[data-mad]').textContent=number(v.mad)+' MAD';
           tr.querySelector('[data-pending]').textContent=number(v.pending)+' MAD';
+          tr.querySelector('[data-projected]').textContent=number(v.pending*pct)+' MAD';
           tr.querySelector('[data-approved]').textContent=number(v.approved)+' MAD';
           tr.querySelector('[data-deduction]').textContent=number(v.approved*pct)+' MAD';
         }
