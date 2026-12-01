@@ -76,7 +76,9 @@ credit_html=server.credit_history_page(sep).decode("utf-8")
 server.REQUEST_USER.reset(token)
 assert "Remises by country &amp; currency" in html
 assert "Local totals:" in html
-assert "remises-deduction-mad" in html
+assert "remises-projected-mad" in html
+assert "Pending Remises MAD" in html
+assert "80% of Pending MAD" in html
 assert "remises-buyer" in html and "remises-product" in html
 assert "data-country-totals=" in html
 assert "data-mad-gap=" in html and "data-local-gap=" in html
