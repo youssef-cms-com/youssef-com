@@ -633,10 +633,34 @@ def remise_rows(period_id):
     finally:c.close()
 
 def decide_remise(period_id,ids,decision):
-    if decision not in ('APPROVED','REJECTED','PENDING'):raise ValueError('Invalid decision')
+    """Approve, reject or reset selected remises for one month, atomically."""
+    if decision not in ('APPROVED','REJECTED','PENDING'):
+        raise ValueError('Invalid decision')
+    if not ids or len(ids)>10000:
+        raise ValueError('Select at least one remise (maximum 10000)')
+    try:
+        unique=list(dict.fromkeys(int(rid) for rid in ids))
+    except (TypeError,ValueError):
+        raise ValueError('Invalid remise selection')
+    if any(rid<=0 for rid in unique):
+        raise ValueError('Invalid remise selection')
     c=db()
-    for rid in ids:c.execute('update remise_reviews set decision=?,decided_at=? where id=? and period_id=?',(decision,datetime.now().isoformat(timespec='seconds'),int(rid),period_id))
-    c.commit();c.close()
+    try:
+        c.execute('begin immediate')
+        found=c.execute('select count(*) n from remise_reviews where period_id=? and id in ('+
+                        ','.join('?' for _ in unique)+')',(period_id,*unique)).fetchone()['n']
+        if found!=len(unique):
+            raise ValueError('One or more remises do not belong to the selected month')
+        stamp=datetime.now().isoformat(timespec='seconds') if decision!='PENDING' else None
+        c.executemany('update remise_reviews set decision=?,decided_at=? where id=? and period_id=?',
+                      [(decision,stamp,rid,period_id) for rid in unique])
+        c.commit()
+        return len(unique)
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
 
 def import_deliveries(period_id,path,global_file=False):
     wb=load_workbook(path,read_only=True,data_only=True);ws=wb.active;it=ws.iter_rows(values_only=True); hdr=[str(x or '').strip() for x in next(it)];ix={h:i for i,h in enumerate(hdr)};c=db();src='GLOBAL' if global_file else 'MAROC'

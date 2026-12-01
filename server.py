@@ -425,6 +425,7 @@ def remises_page(pid):
            data-mad-gap="{float(row['gap_mad'] or 0):.6f}" data-buyer="{esc(row['buyer'])}"
            data-product="{esc(row['product'])}" data-status="{esc(row['decision'])}"
            data-search="{esc(' '.join(str(row[k] or '') for k in ('tracking_number','buyer','product')))}">
+           <td><input type="checkbox" class="remise-select" aria-label="Select remise {esc(row['tracking_number'])}" value="{row['id']}"></td>
            <td>{esc(row['tracking_number'])}</td><td>{esc(row['buyer'])}</td>
            <td>{esc(row['product'])}</td><td>{esc(row['market_name'])}</td>
            <td class="num">{money(row['delivered_price'])}</td>
@@ -436,9 +437,22 @@ def remises_page(pid):
              <button class="btn compact-btn" name="decision" value="APPROVED">Approve</button>
              <button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button>
            </form></td></tr>''')
-    empty='''<tr id="remises-empty" style="display:none"><td colspan="11" class="empty">
+    empty='''<tr id="remises-empty" style="display:none"><td colspan="12" class="empty">
       No remises match your filters.</td></tr>'''
-    table=f'''<div class="panel"><div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Buyer</th>
+    bulk_toolbar=f'''<div class="panel" style="margin-bottom:14px">
+      <div class="panel-head" style="flex-wrap:wrap;gap:12px">
+        <div><h2>Bulk Remise Review</h2><p class="muted">Select individual rows or select all currently filtered orders.</p></div>
+        <span id="remises-selected-count" class="pill">0 selected</span>
+      </div>
+      <form id="remises-bulk-form" method="post" action="/remises/bulk/{pid}"
+          style="display:flex;flex-wrap:wrap;gap:9px;align-items:center">
+        <input type="hidden" name="selected_ids" id="remises-selected-ids" value="">
+        <button class="btn compact-btn" type="submit" name="decision" value="APPROVED" data-remise-bulk disabled>Approve selected</button>
+        <button class="btn secondary compact-btn" type="submit" name="decision" value="REJECTED" data-remise-bulk disabled>Reject selected</button>
+        <button class="btn secondary compact-btn" type="submit" name="decision" value="PENDING" data-remise-bulk disabled>Reset to Pending</button>
+        <button class="btn secondary compact-btn" type="button" id="remises-unselect">Clear selection</button>
+      </form></div>'''
+    table=f'''<div class="panel"><div class="table-wrap"><table><thead><tr><th><input id="remises-select-all" type="checkbox" aria-label="Select all currently filtered remises"></th><th>Tracking</th><th>Buyer</th>
       <th>Product</th><th>Country</th><th>Delivered</th><th>Reference</th><th>Gap (local)</th>
       <th>Applied rate</th><th>MAD gap</th><th>Status</th><th>Review</th></tr></thead>
       <tbody>{''.join(entries)}{empty}</tbody></table></div></div>'''
@@ -493,14 +507,51 @@ def remises_page(pid):
           tr.querySelector('[data-deduction]').textContent=number(v.approved*pct)+' MAD';
         }
       }
-      [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',filterRows));
+      const bulkForm=document.getElementById('remises-bulk-form');
+      const selectedIds=document.getElementById('remises-selected-ids');
+      const count=document.getElementById('remises-selected-count');
+      const all=document.getElementById('remises-select-all');
+      const checks=items.map(row=>row.querySelector('.remise-select'));
+      const bulkButtons=Array.from(document.querySelectorAll('[data-remise-bulk]'));
+      function refreshSelection(){
+        const chosen=checks.filter(c=>c.checked);
+        selectedIds.value=chosen.map(c=>c.value).join(',');
+        count.textContent=chosen.length+' selected';
+        bulkButtons.forEach(btn=>btn.disabled=!chosen.length);
+        const visible=items.filter(row=>row.style.display!=='none').map(row=>row.querySelector('.remise-select'));
+        all.checked=visible.length>0&&visible.every(c=>c.checked);
+        all.indeterminate=visible.some(c=>c.checked)&&!all.checked;
+        all.disabled=!visible.length;
+      }
+      checks.forEach(c=>c.addEventListener('change',refreshSelection));
+      all.addEventListener('change',()=>{
+        items.filter(row=>row.style.display!=='none')
+          .forEach(row=>row.querySelector('.remise-select').checked=all.checked);
+        refreshSelection();
+      });
+      document.getElementById('remises-unselect').addEventListener('click',()=>{
+        checks.forEach(c=>c.checked=false);
+        refreshSelection();
+      });
+      let submittedDecision='';
+      bulkButtons.forEach(btn=>btn.addEventListener('click',()=>{submittedDecision=btn.value;}));
+      bulkForm.addEventListener('submit',event=>{
+        refreshSelection();
+        const n=checks.filter(c=>c.checked).length;
+        if(!n||!['APPROVED','REJECTED','PENDING'].includes(submittedDecision)||
+           !confirm('Apply '+submittedDecision+' to '+n+' selected remise orders?')){
+          event.preventDefault();
+        }
+      });
+      [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',()=>{filterRows();refreshSelection();}));
       document.getElementById('remises-clear').addEventListener('click',()=>{
-        q.value='';buyer.value='';product.value='';status.value='';filterRows();q.focus();
+        q.value='';buyer.value='';product.value='';status.value='';filterRows();refreshSelection();q.focus();
       });
       filterRows();
+      refreshSelection();
     })();
     </script>""".replace('__PCT__',str(remise_pct))
-    return page('Remises',body+filters+summary+table+script,p)
+    return page('Remises',body+filters+summary+bulk_toolbar+table+script,p)
 
 
 def credit_history_page(pid):
@@ -819,8 +870,21 @@ class H(BaseHTTPRequestHandler):
             try:add_product_offer(product_id,f.get('price'),f.get('commission'),f.get('effective_date'),f.get('note'))
             except ValueError as e:return self.out(offers_page(pid,product_id,str(e)),400)
             return self.redirect(f'/offers/{pid}/{product_id}')
+        if path.startswith('/remises/bulk/'):
+            if not can_operate():return self.forbidden('Read-only viewer account')
+            pid=int(path.split('/')[-1]);f=self.form()
+            values=[v.strip() for v in (f.get('selected_ids') or '').split(',') if v.strip()]
+            try:
+                decide_remise(pid,values,f.get('decision'))
+            except ValueError as e:
+                return self.out(page('Remises Review',f'<div class="panel"><h2>Bulk action was not applied</h2><p>{esc(str(e))}</p><a class="btn" href="/remises/{pid}">Back to Remises</a></div>',period(pid)),400)
+            return self.redirect(f'/remises/{pid}')
         if path.startswith('/remises/'):
-            pid=int(path.split('/')[-1]);f=self.form();decide_remise(pid,[f.get('id')],f.get('decision'));return self.redirect(f'/remises/{pid}')
+            if not can_operate():return self.forbidden('Read-only viewer account')
+            pid=int(path.split('/')[-1]);f=self.form()
+            try:decide_remise(pid,[f.get('id')],f.get('decision'))
+            except ValueError as e:return self.out(page('Remises Review',f'<div class="panel"><p>{esc(str(e))}</p></div>',period(pid)),400)
+            return self.redirect(f'/remises/{pid}')
         if path.startswith('/currency-rates/'):
             pid=int(path.split('/')[-1]);save_currency_rates(self.form());return self.redirect(f'/products/{pid}')
         if path.startswith('/products-sync/'):

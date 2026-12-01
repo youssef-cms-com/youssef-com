@@ -13,11 +13,14 @@ function element(id){
 }
 const elements=new Map();
 for(const id of ['remises-search','remises-buyer','remises-product','remises-status','remises-clear',
- 'remises-visible-count','remises-empty','remises-pending-mad','remises-projected-mad','remises-currency-totals'])
+ 'remises-visible-count','remises-empty','remises-pending-mad','remises-projected-mad','remises-currency-totals',
+ 'remises-bulk-form','remises-selected-ids','remises-selected-count','remises-select-all','remises-unselect'])
  elements.set(id,element(id));
 function order(country,currency,local,mad,buyer,product,status,tracking){
+ const checkbox=element('check-'+tracking);checkbox.checked=false;checkbox.value=tracking;
  return {dataset:{market:country,currency,localGap:String(local),madGap:String(mad),
-   buyer,product,status,search:tracking+' '+buyer+' '+product},style:{display:''}};
+   buyer,product,status,search:tracking+' '+buyer+' '+product},style:{display:''},
+   querySelector(q){assert.equal(q,'.remise-select');return checkbox;}};
 }
 const orders=[
  order('GABON','XAF',1000,15,'A Buyer','Speaker','PENDING','A-1'),
@@ -33,11 +36,13 @@ function country(name){
   querySelector(selector){const x=cells.get(selector.slice(1,-1));assert.ok(x,selector);return x;}};
 }
 const countries=[country('GABON'),country('MAROC')];
+const bulkButtons=['APPROVED','REJECTED','PENDING'].map(v=>Object.assign(element('button-'+v),{value:v,disabled:true}));
 const document={
  getElementById(id){const el=elements.get(id);assert.ok(el,'missing element '+id);return el;},
- querySelectorAll(q){if(q==='[data-remise-row]')return orders;if(q==='[data-country-totals]')return countries;throw Error(q);}
+ querySelectorAll(q){if(q==='[data-remise-row]')return orders;if(q==='[data-country-totals]')return countries;
+   if(q==='[data-remise-bulk]')return bulkButtons;throw Error(q);}
 };
-vm.runInNewContext(script,{document,Map,Array,Number,String}, {timeout:2500});
+vm.runInNewContext(script,{document,Map,Array,Number,String,confirm:()=>true}, {timeout:2500});
 const byId=id=>elements.get(id);
 const actual=id=>byId(id).textContent;
 const value=(id,v,event)=>{byId(id).value=v; assert.ok(byId(id).events[event],id+' lacks '+event+' handler');byId(id).events[event]();};
@@ -80,4 +85,25 @@ assert.equal(actual('remises-projected-mad'),'0.00');
 assert.equal(actual('remises-visible-count'),'2 / 4 orders');
 assert.equal(countries[0].style.display,'none');
 assert.equal(countries[1].querySelector('[data-local]').textContent,'0.00');
-console.log('PASS: pending-only MAD and projected 80%, rejected excluded, buyer/product/status/search, reset and country currency totals');
+const box=i=>orders[i].querySelector('.remise-select');
+assert.equal(actual('remises-selected-count'),'0 selected');
+assert.ok(bulkButtons.every(b=>b.disabled));
+byId('remises-select-all').checked=true;
+byId('remises-select-all').events.change();
+assert.equal(actual('remises-selected-count'),'2 selected');
+assert.equal(byId('remises-selected-ids').value,'B-1,B-2');
+assert.ok(bulkButtons.every(b=>!b.disabled));
+value('remises-buyer','A Buyer','change');
+assert.equal(actual('remises-selected-count'),'2 selected');
+assert.equal(byId('remises-select-all').checked,false);
+assert.equal(orders[0].style.display,'');
+assert.equal(orders[2].style.display,'none');
+byId('remises-select-all').checked=true;
+byId('remises-select-all').events.change();
+assert.equal(actual('remises-selected-count'),'4 selected');
+assert.equal(byId('remises-selected-ids').value,'A-1,A-2,B-1,B-2');
+byId('remises-unselect').events.click();
+assert.equal(actual('remises-selected-count'),'0 selected');
+assert.equal(byId('remises-selected-ids').value,'');
+assert.ok(bulkButtons.every(b=>b.disabled));
+console.log('PASS: pending totals, filters, bulk select only visible, selection counts and clear');
