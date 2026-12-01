@@ -449,7 +449,7 @@ def remises_page(pid):
       const totals=Array.from(document.querySelectorAll('[data-country-totals]'));
       const pct=__PCT__;
       const number=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-      const normalized=x=>String(x||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().trim();
+      const normalized=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
       function redraw(){
         const search=normalized(q.value),b=buyer.value,p=product.value,st=status.value;
         const country=new Map(),currency=new Map();
