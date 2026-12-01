@@ -356,9 +356,65 @@ def offers_page(pid,product_id,error=''):
     return page('Offers',body,period(pid))
 
 def remises_page(pid):
-    rows=remise_rows(pid);total=sum(r['gap_mad'] for r in rows if r['decision']=='APPROVED');body=f'<section class="hero"><div><h1>Remises review</h1><p>Only approved price gaps are deducted at 80%. Approved total: {money(total)} MAD; deduction: {money(total*.8)} MAD.</p></div></section>'
-    trs=''.join(f'''<tr><td>{esc(r['tracking_number'])}</td><td>{esc(r['buyer'])}</td><td>{esc(r['product'])}</td><td>{money(r['delivered_price'])}</td><td>{money(r['reference_price'])}</td><td>{money(r['gap_local'])}</td><td>{money(r['gap_mad'])} MAD</td><td>{esc(r['decision'])}</td><td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{r['id']}"><button class="btn compact-btn" name="decision" value="APPROVED">Approve</button><button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button></form></td></tr>''' for r in rows)
-    return page('Remises',body+'<div class="panel"><div class="table-wrap"><table><tr><th>Tracking</th><th>Buyer</th><th>Product</th><th>Delivered</th><th>Reference</th><th>Gap</th><th>MAD gap</th><th>Status</th><th>Review</th></tr>'+trs+'</table></div></div>',period(pid))
+    rows=remise_rows(pid)
+    total=sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='APPROVED')
+    body=f'<section class="hero"><div><h1>Remises review</h1><p>Only approved price gaps are deducted at 80%. Approved total: {money(total)} MAD; deduction: {money(total*.8)} MAD.</p></div></section>'
+    # Build filter choices from this month's actual review rows, not the full product catalog.
+    buyers=sorted({str(r['buyer'] or '') for r in rows if r['buyer']},key=str.casefold)
+    products=sorted({str(r['product'] or '') for r in rows if r['product']},key=str.casefold)
+    buyer_options=''.join(f'<option value="{esc(name)}">{esc(name)}</option>' for name in buyers)
+    product_options=''.join(f'<option value="{esc(name)}">{esc(name)}</option>' for name in products)
+    filters=f'''<div class="panel" style="margin-bottom:16px">
+      <div class="panel-head"><h2>Search &amp; filter remises</h2><span id="remises-visible-count" class="pill">{len(rows)} / {len(rows)} orders</span></div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end">
+        <label style="flex:2;min-width:220px">Search tracking, media buyer or product
+          <input id="remises-search" type="search" autocomplete="off" placeholder="Search tracking, buyer, product..." aria-label="Search remises">
+        </label>
+        <label style="flex:1;min-width:170px">Media buyer
+          <select id="remises-buyer" aria-label="Filter remises by media buyer"><option value="">All media buyers</option>{buyer_options}</select>
+        </label>
+        <label style="flex:1;min-width:170px">Product
+          <select id="remises-product" aria-label="Filter remises by product"><option value="">All products</option>{product_options}</select>
+        </label>
+        <label style="flex:1;min-width:140px">Status
+          <select id="remises-status" aria-label="Filter remises by status"><option value="">All statuses</option><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select>
+        </label>
+        <button type="button" class="btn secondary" id="remises-clear" style="height:42px">Clear filters</button>
+      </div>
+    </div>'''
+    trs=''.join(f'''<tr data-remise-row data-buyer="{esc(r['buyer'])}" data-product="{esc(r['product'])}" data-status="{esc(r['decision'])}" data-search="{esc(' '.join(str(r[k] or '') for k in ('tracking_number','buyer','product')))}"><td>{esc(r['tracking_number'])}</td><td>{esc(r['buyer'])}</td><td>{esc(r['product'])}</td><td>{money(r['delivered_price'])}</td><td>{money(r['reference_price'])}</td><td>{money(r['gap_local'])}</td><td>{money(r['gap_mad'])} MAD</td><td>{esc(r['decision'])}</td><td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{r['id']}"><button class="btn compact-btn" name="decision" value="APPROVED">Approve</button><button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button></form></td></tr>''' for r in rows)
+    empty='<tr id="remises-empty" style="display:none"><td colspan="9" class="empty">No remises match your filters. Try clearing the search or selecting another buyer/product.</td></tr>'
+    table='<div class="panel"><div class="table-wrap"><table><tr><th>Tracking</th><th>Buyer</th><th>Product</th><th>Delivered</th><th>Reference</th><th>Gap</th><th>MAD gap</th><th>Status</th><th>Review</th></tr>'+trs+empty+'</table></div></div>'
+    script="""<script>
+    (function(){
+      const search=document.getElementById('remises-search');
+      const buyer=document.getElementById('remises-buyer');
+      const product=document.getElementById('remises-product');
+      const status=document.getElementById('remises-status');
+      const clear=document.getElementById('remises-clear');
+      const counter=document.getElementById('remises-visible-count');
+      const empty=document.getElementById('remises-empty');
+      const entries=Array.from(document.querySelectorAll('[data-remise-row]'));
+      const normalize=value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase().trim();
+      function filterRows(){
+        const q=normalize(search.value),b=buyer.value,p=product.value,s=status.value;
+        let visible=0;
+        for(const tr of entries){
+          const matches=(!q||normalize(tr.dataset.search).includes(q))
+            &&(!b||tr.dataset.buyer===b)&&(!p||tr.dataset.product===p)
+            &&(!s||tr.dataset.status===s);
+          tr.style.display=matches?'':'none';
+          if(matches) visible++;
+        }
+        counter.textContent=visible+' / '+entries.length+' orders';
+        empty.style.display=visible?'none':'';
+      }
+      [search,buyer,product,status].forEach(el=>el.addEventListener(el===search?'input':'change',filterRows));
+      clear.addEventListener('click',()=>{search.value='';buyer.value='';product.value='';status.value='';filterRows();search.focus();});
+      filterRows();
+    })();
+    </script>"""
+    return page('Remises',body+filters+table+script,period(pid))
 
 def commission_rules_page(pid,product_id=None,error=''):
     p=period(pid);c=db()
