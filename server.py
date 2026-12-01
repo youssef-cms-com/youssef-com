@@ -395,7 +395,7 @@ def remises_page(pid):
       const counter=document.getElementById('remises-visible-count');
       const empty=document.getElementById('remises-empty');
       const entries=Array.from(document.querySelectorAll('[data-remise-row]'));
-      const normalize=value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase().trim();
+      const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().trim();
       function filterRows(){
         const q=normalize(search.value),b=buyer.value,p=product.value,s=status.value;
         let visible=0;
