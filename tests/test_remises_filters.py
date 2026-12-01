@@ -28,6 +28,9 @@ for tracking,raw,price in (("TRACK-ONE","Test Earphones",280),("TRACK-TWO","Test
     values(?,?,?,?,?,?,?,?,?,'PENDING')""",
     (did,pid,buyer,product,299,price,299-price,1,299-price))
 c.commit()
+c.execute("""update remise_reviews set decision='REJECTED'
+    where delivery_id in (select id from deliveries where tracking_number='TRACK-TWO')""")
+c.commit()
 before=c.execute("select count(*) n from remise_reviews where period_id=?",(pid,)).fetchone()["n"]
 c.close()
 
@@ -47,6 +50,12 @@ assert 'name="decision" value="APPROVED"' in page
 assert 'name="decision" value="REJECTED"' in page
 assert 'All media buyers' in page and 'All products' in page
 assert 'filterRows()' in page and "addEventListener('click'" in page
+assert 'data-status="REJECTED"' in page
+assert 'background:#fff0f0;color:#9f2626;' in page
+assert '<strong style="color:#b91c1c">REJECTED</strong>' in page
+assert 'Pending Remises MAD' in page
+assert '80% of Pending MAD' in page
+assert 'remises-projected-mad' in page
 c=app.db()
 assert c.execute("select count(*) n from remise_reviews where period_id=?",(pid,)).fetchone()["n"]==before
 c.close()
