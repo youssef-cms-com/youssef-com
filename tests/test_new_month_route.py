@@ -24,12 +24,12 @@ with patch.object(server,'can_operate',return_value=True):
     from urllib.request import build_opener, HTTPRedirectHandler, Request
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self,req,fp,code,msg,headers,newurl):return None
-    httpd=ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
+    httpd=ThreadingHTTPServer(('127.0.0.1',0),server.H)
     thread=Thread(target=httpd.serve_forever,daemon=True)
     thread.start()
     try:
         # Authentication and form parsing are mocked, but routing is real.
-        with patch.object(server.Handler,'authed',return_value=True),patch.object(server.Handler,'set_request_user',return_value=None),patch.object(server.Handler,'form',return_value={'year':'2026','month':'12'}):
+        with patch.object(server.H,'authed',return_value=True),patch.object(server.H,'set_request_user',return_value=None),patch.object(server.H,'form',return_value={'year':'2026','month':'12'}):
             try:
                 build_opener(NoRedirect()).open(Request('http://127.0.0.1:%s/new'%httpd.server_port,data=b'year=2026&month=12',method='POST'),timeout=5)
             except Exception as e:
