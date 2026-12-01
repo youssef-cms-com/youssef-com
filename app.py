@@ -750,7 +750,7 @@ def buyer_calc(period_id,buyer_id,include_history=True):
             auto_credit=max(0.0,-float(prev_calc['final']))
     credit_ded=manual_credit+auto_credit
     gross=total_base_mad+total_upsell; final=gross-usdt_ded_mad+bonus-remise_ded-credit_ded; diff=float(a['usdt_sent'])-total_spend; recon_target=float(a['charges'])+float(a['test_spend'])+float(a['wallet_rest']); recon_gap=diff-recon_target
-    prodrows=c.execute("""select m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0),2) else round(coalesce(d.base_commission_usd,0),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
+    prodrows=c.execute("""select d.market_id,d.product_norm,m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0),2) else round(coalesce(d.base_commission_usd,0),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
     # Group the same recorded deliveries used in the product totals by their
     # actual per-delivery base commission (not today's offer or product master).
     # Group on market_id + product_norm to prevent collisions across markets.
@@ -773,14 +773,8 @@ def buyer_calc(period_id,buyer_id,include_history=True):
         q=dict(pr)
         q['base_generated_mad']=float(q['base_native_mad'] or 0) if q['market_code']=='MAROC' else float(q['base_usd'] or 0)*float(s['other_usd_mad'])
         q['unit_currency']='MAD' if q['market_code']=='MAROC' else 'USD'
-        # The original product grouping is per market + product_norm.
-        market_id=c.execute('select id from markets where code=?',(q['market_code'],)).fetchone()['id']
-        norm_row=c.execute("""select product_norm from deliveries
-                              where period_id=? and buyer_id=? and market_id=?
-                              and substr(product_raw,1,instr(product_raw||char(10),char(10))-1)=?
-                              group by product_norm order by count(*) desc limit 1""",
-                          (period_id,buyer_id,market_id,q['product'])).fetchone()
-        key=(market_id,norm_row['product_norm'] if norm_row else None)
+        # Exactly the same grouping keys as the main product summary.
+        key=(q['market_id'],q['product_norm'])
         q['commission_breakdown']=breakdowns.get(key,[])
         q['unit_commissions']=[entry['commission'] for entry in q['commission_breakdown']]
         q['breakdown_count']=sum(entry['deliveries'] for entry in q['commission_breakdown'])
