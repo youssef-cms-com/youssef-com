@@ -1,0 +1,29 @@
+name: Remises Live Totals Browser Regression
+on:
+  push:
+    branches:
+      - fix/remises-pending-totals-reactive-filters-20261201
+  pull_request:
+    branches:
+      - main
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - run: python -m py_compile app.py server.py
+      - run: node tests/test_remises_live_filters.cjs
+      - run: python tests/test_remise_country_credit_ledger.py
+      - run: python tests/test_remises_filters.py
+      - run: python tests/test_test_spend_unit_commission.py
+      - run: python tests/test_review_sync.py
+      - run: python tests/test_month_reset.py

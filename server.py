@@ -378,7 +378,7 @@ def remises_page(pid):
         markets[row['market']]=(row['market_name'],row['currency'])
     countries=''.join(f'''<tr data-country-totals="{esc(code)}"><td><strong>{esc(name)}</strong></td><td>{esc(currency)}</td>
         <td class="num" data-count>0</td><td class="num" data-local>0.00</td>
-        <td class="num" data-mad>0.00 MAD</td><td class="num" data-approved>0.00 MAD</td>
+        <td class="num" data-mad>0.00 MAD</td><td class="num" data-pending>0.00 MAD</td><td class="num" data-approved>0.00 MAD</td>
         <td class="num" data-deduction>0.00 MAD</td></tr>'''
         for code,(name,currency) in sorted(markets.items(),key=lambda x:x[1][0]))
     filters=f'''<div class="panel" style="margin-bottom:16px">
@@ -398,18 +398,18 @@ def remises_page(pid):
     summary=f'''<div class="panel"><div class="panel-head"><div><span class="eyebrow">Filtered totals</span>
       <h2>Remises by country &amp; currency</h2></div><span class="pill">Deduction rate: {remise_pct*100:.0f}%</span></div>
       <div class="kpis four" style="margin-bottom:15px">
-        <div class="kpi blue"><span>Total detected MAD</span><strong id="remises-total-mad">{money(detected)}</strong>
-          <small>All visible review items</small></div>
+        <div class="kpi blue"><span>Total MAD (all statuses)</span><strong id="remises-total-mad">{money(detected)}</strong>
+          <small>Pending + Approved + Rejected</small></div>
         <div class="kpi amber"><span>Approved MAD</span><strong id="remises-approved-mad">{money(approved)}</strong>
           <small>Approved review items only</small></div>
         <div class="kpi coral"><span>Actual deduction MAD</span><strong id="remises-deduction-mad">{money(approved*remise_pct)}</strong>
           <small>Approved × {remise_pct*100:.0f}%</small></div>
-        <div class="kpi green"><span>Local currencies</span><strong id="remises-currencies-count">{len(set(r['currency'] for r in rows))}</strong>
-          <small>Across filtered countries</small></div>
+        <div class="kpi green"><span>Pending MAD</span><strong id="remises-pending-mad">{money(sum(float(r['gap_mad'] or 0) for r in rows if r['decision']=='PENDING'))}</strong>
+          <small>Awaiting review; not yet deducted</small></div>
       </div>
       <div id="remises-currency-totals" class="muted" style="margin-bottom:12px" aria-live="polite"></div>
       <div class="table-wrap"><table><thead><tr><th>Country</th><th>Currency</th><th class="num">Rows</th>
-      <th class="num">Total gap (local)</th><th class="num">Total gap MAD</th>
+      <th class="num">Total gap (local)</th><th class="num">Total gap MAD (all statuses)</th><th class="num">Pending MAD</th>
       <th class="num">Approved MAD</th><th class="num">Actual deduction MAD</th></tr></thead>
       <tbody>{countries if countries else '<tr><td colspan="7" class="empty">No remise review records this month.</td></tr>'}</tbody></table></div>
       <p class="muted" style="margin-top:12px">MAD totals use the stored rate per delivered order, which is also used in payouts.
@@ -453,7 +453,7 @@ def remises_page(pid):
       function filterRows(){
         const search=normalized(q.value),b=buyer.value,p=product.value,st=status.value;
         const country=new Map(),currency=new Map();
-        let shown=0,mad=0,approved=0,discount=0;
+        let shown=0,mad=0,pending=0,approved=0,discount=0;
         for(const tr of items){
           const show=(!search||normalized(tr.dataset.search).includes(search))&&(!b||tr.dataset.buyer===b)
             &&(!p||tr.dataset.product===p)&&(!st||tr.dataset.status===st);
@@ -461,20 +461,22 @@ def remises_page(pid):
           if(!show)continue;
           shown++;
           const code=tr.dataset.market,cur=tr.dataset.currency,local=Number(tr.dataset.localGap)||0,
-                value=Number(tr.dataset.madGap)||0,ok=tr.dataset.status==='APPROVED';
-          if(!country.has(code))country.set(code,{rows:0,local:0,mad:0,approved:0});
+                value=Number(tr.dataset.madGap)||0,ok=tr.dataset.status==='APPROVED',waiting=tr.dataset.status==='PENDING';
+          if(!country.has(code))country.set(code,{rows:0,local:0,mad:0,pending:0,approved:0});
           const cell=country.get(code);cell.rows++;cell.local+=local;cell.mad+=value;
           if(ok)cell.approved+=value;
+          if(waiting)cell.pending+=value;
           currency.set(cur,(currency.get(cur)||0)+local);
-          mad+=value;if(ok)approved+=value;
+          mad+=value;if(ok)approved+=value;if(waiting)pending+=value;
         }
         discount=approved*pct;
         document.getElementById('remises-visible-count').textContent=shown+' / '+items.length+' orders';
         document.getElementById('remises-empty').style.display=shown?'none':'';
         document.getElementById('remises-total-mad').textContent=number(mad);
         document.getElementById('remises-approved-mad').textContent=number(approved);
+        document.getElementById('remises-pending-mad').textContent=number(pending);
         document.getElementById('remises-deduction-mad').textContent=number(discount);
-        document.getElementById('remises-currencies-count').textContent=currency.size;
+        
         document.getElementById('remises-currency-totals').textContent=currency.size?
           'Local totals: '+Array.from(currency.entries()).sort((a,b)=>a[0].localeCompare(b[0]))
             .map(([k,v])=>number(v)+' '+k).join(' · '):'No local-currency totals for this filter';
@@ -485,11 +487,12 @@ def remises_page(pid):
           tr.querySelector('[data-count]').textContent=v.rows;
           tr.querySelector('[data-local]').textContent=number(v.local);
           tr.querySelector('[data-mad]').textContent=number(v.mad)+' MAD';
+          tr.querySelector('[data-pending]').textContent=number(v.pending)+' MAD';
           tr.querySelector('[data-approved]').textContent=number(v.approved)+' MAD';
           tr.querySelector('[data-deduction]').textContent=number(v.approved*pct)+' MAD';
         }
       }
-      [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',redraw));
+      [q,buyer,product,status].forEach(el=>el.addEventListener(el===q?'input':'change',filterRows));
       document.getElementById('remises-clear').addEventListener('click',()=>{
         q.value='';buyer.value='';product.value='';status.value='';filterRows();q.focus();
       });
