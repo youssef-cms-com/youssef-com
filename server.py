@@ -1010,6 +1010,19 @@ class H(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     init_db();ensure_admin()
+    if os.getenv('LIBAN_NOV_2026_PRODUCTS_V1', '').strip() == '1':
+        from import_liban_nov_2026 import apply_liban_nov_2026
+        try:
+            liban_result = apply_liban_nov_2026(db, norm)
+            print('LIBAN_NOV_2026_IMPORT_RESULT:', liban_result, flush=True)
+            if liban_result.get('status') == 'imported':
+                try:
+                    sync_result = sync_review_center()
+                    print('LIBAN_NOV_2026_REVIEW_SYNC:', sync_result, flush=True)
+                except Exception as sync_error:
+                    print('LIBAN_NOV_2026_REVIEW_SYNC_ERROR:', repr(sync_error), flush=True)
+        except Exception as import_error:
+            print('LIBAN_NOV_2026_IMPORT_ERROR:', repr(import_error), flush=True)
     if os.getenv('AFRICAN_OFFER_BATCH_V1', '').strip():
         from private_african_offers import apply_african_batch
         try:
