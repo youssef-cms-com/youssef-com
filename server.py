@@ -266,7 +266,7 @@ def cities_page(pid,error=''):
     rows=''.join(f'''<tr><td><strong>{esc(r["city"])}</strong></td><td>{esc(r["market_name"])}</td><td><span class="pill">{esc(r["source"])}</span></td><td><form method="post" action="/cities/delete/{pid}/{r["id"]}"><button class="btn secondary compact-btn">Delete</button></form></td></tr>''' for r in maps)
     unk=''.join(f'''<tr><td><strong>{esc(r["city"] or "(blank)")}</strong></td><td class="num">{r["cnt"]}</td><td><form class="inline-map" method="post" action="/cities/{pid}"><input type="hidden" name="city" value="{esc(r["city"])}"><select name="market">{opts}</select><button class="btn compact-btn">Map & recalculate</button></form></td></tr>''' for r in unknown) or '<tr><td colspan="3" class="empty">All cities in this month are mapped.</td></tr>'
     err=f'<div class="notice">{esc(error)}</div>' if error else ''
-    body=f'''<section class="hero"><div><span class="eyebrow">Persistent geography rules</span><h1>City Mapping</h1><p>Every saved city is remembered for future months. Unknown cities are stopped for review instead of being assigned to the wrong country.</p></div></section>{err}<div class="grid2"><div class="panel"><div class="panel-head"><div><span class="eyebrow">New mapping</span><h2>Add city</h2></div></div><form method="post" action="/cities/{pid}"><div class="field"><label>City name exactly as it appears in exports</label><input name="city" required placeholder="Example: Tshikapa"></div><div class="field"><label>Country</label><select name="market">{opts}</select></div><button class="btn">+ Save city mapping</button></form></div><div class="panel info-card"><span class="eyebrow">Automatic behavior</span><h2>Saved once, reused every month</h2><p>When a new city is mapped, YOUSSEF.COM immediately reclassifies already imported rows for that city and recalculates product commission, date-based rate and upsell. Future imports recognize it automatically.</p><div class="kpi-mini"><strong>{len(maps)}</strong><span>saved city mappings</span></div></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Needs attention</span><h2>Unknown cities in {esc(p['label'])}</h2></div><span class="pill">{len(unknown)} cities</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th class="num">Deliveries</th><th>Assign country</th></tr></thead><tbody>{unk}</tbody></table></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Master data</span><h2>Saved City to Country mappings</h2></div><span class="pill">Persistent</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th>Country</th><th>Source</th><th></th></tr></thead><tbody>{rows}</tbody></table></div></div>'''
+    body=f'''<section class="hero"><div><span class="eyebrow">Persistent geography rules</span><h1>City Mapping</h1><p>Every saved city is remembered for future months. Unknown cities are stopped for review instead of being assigned to the wrong country.</p></div></section>{err}<div class="grid2"><div class="panel" id="new-city"><div class="panel-head"><div><span class="eyebrow">New mapping</span><h2>Add city</h2></div></div><form method="post" action="/cities/{pid}"><div class="field"><label>City name exactly as it appears in exports</label><input name="city" required placeholder="Example: Tshikapa"></div><div class="field"><label>Country</label><select name="market">{opts}</select></div><button class="btn">+ Save city mapping</button></form></div><div class="panel info-card"><span class="eyebrow">Automatic behavior</span><h2>Saved once, reused every month</h2><p>When a new city is mapped, YOUSSEF.COM immediately reclassifies already imported rows for that city and recalculates product commission, date-based rate and upsell. Future imports recognize it automatically.</p><div class="kpi-mini"><strong>{len(maps)}</strong><span>saved city mappings</span></div></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Needs attention</span><h2>Unknown cities in {esc(p['label'])}</h2></div><span class="pill">{len(unknown)} cities</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th class="num">Deliveries</th><th>Assign country</th></tr></thead><tbody>{unk}</tbody></table></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Master data</span><h2>Saved City to Country mappings</h2></div><span class="pill">Persistent</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th>Country</th><th>Source</th><th></th></tr></thead><tbody>{rows}</tbody></table></div></div>'''
     return page('City Mapping',body,p)
 
 def review_page(pid,notice=''):
@@ -275,14 +275,24 @@ def review_page(pid,notice=''):
     buyer_opts=''.join(f'<option value="{b["id"]}">{esc(b["name"])}</option>' for b in buyers)
     market_opts=''.join(f'<option value="{code}">{esc(name)}</option>' for code,name,_ in MARKETS)
     a=''.join(f'''<tr><td>{esc(x["source"])}</td><td>{esc(x["buyer_raw"])}</td><td class="num">{x["cnt"]}</td><td><form method="post" action="/review/buyer/{pid}" style="display:flex;gap:6px"><input type="hidden" name="raw" value="{esc(x["buyer_raw"])}"><select name="buyer_id">{buyer_opts}</select><button class="btn">Assign</button></form></td></tr>''' for x in ub) or '<tr><td colspan="4" class="empty">No unmatched buyer names.</td></tr>'
-    b=''.join(f'<tr><td>{esc(x["city"])}</td><td class="num">{x["cnt"]}</td></tr>' for x in uc) or '<tr><td colspan="2" class="empty">All cities mapped.</td></tr>'
+    def unknown_city_action(x):
+        city=str(x['city'] or '').strip()
+        if not city:
+            return '<span class="pill warn">Blank city — review source export</span>'
+        if 'expedition' in norm(city):
+            return '<a class="btn secondary compact-btn" href="#expedition-review">Assign per order ↓</a>'
+        return (f'<form method="post" action="/review/city/{pid}" style="display:flex;gap:6px;flex-wrap:wrap">'
+                f'<input type="hidden" name="city" value="{esc(city)}">'
+                f'<select name="market" aria-label="Country for {esc(city)}">{market_opts}</select>'
+                f'<button class="btn compact-btn" type="submit">Save city &amp; sync</button></form>')
+    b=''.join(f'<tr><td><strong>{esc(x["city"] or "(blank)")}</strong></td><td class="num">{x["cnt"]}</td><td>{unknown_city_action(x)}</td></tr>' for x in uc) or '<tr><td colspan="3" class="empty">All cities mapped.</td></tr>'
     missing=missing_product_offer_rows(pid)
     cards=[]
     for item in missing:
         name=esc(item['name']);market=esc(item['market_code'] or '');currency=esc(item['currency'])
         cnt=item['count'];price=item['price']
         if not market:
-            action='<span class="pill warn">Assign country first</span>'
+            action='<a class="btn secondary compact-btn" href="#country-resolution">Assign country first ↓</a>'
         elif not item['single_product']:
             action='<span class="pill warn">Multi-product order — review manually</span>'
         elif price<=0:
@@ -314,7 +324,7 @@ def review_page(pid,notice=''):
     <div class="panel" style="background:linear-gradient(110deg,#f2f8ff,#f2fcf9);border:1px solid #cfe3ee">
       <div class="panel-head" style="flex-wrap:wrap"><div><span class="eyebrow">Live reconciliation</span><h2>Sync Review Center</h2><p class="muted">Repair unresolved product and buyer links, then refresh imported commissions, remises and upsells across every month.</p></div>
       <form method="post" action="/review/sync/{pid}" onsubmit="return confirm('Synchronize the Review Center and recalculate linked commissions for all months?')"><button class="btn" type="submit">↻ Sync Review Center</button></form></div>
-    </div>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}<div class="panel"><div class="panel-head"><h2>Unmatched media buyers</h2><span class="pill">{sum(x['cnt'] for x in ub)} deliveries</span></div><p class="muted">Assign a source name once. The alias is remembered and unassigned historical deliveries and spend are linked automatically.</p><div class="table-wrap"><table><tr><th>Source</th><th>Imported name</th><th>Rows</th><th>Assign to buyer</th></tr>{a}</table></div></div><div class="panel"><div class="panel-head"><h2>Expédition — individual delivery review</h2><span class="pill warn">{sum(x['market_id'] is None for x in exp)} pending</span></div><p class="muted">Each tracking number has its own country. No blanket mapping of Expédition is created. Saved choices survive reimports.</p><div class="table-wrap"><table><tr><th>Tracking</th><th>Buyer</th><th>Product</th><th>Country</th><th>Assign country</th></tr>{e}</table></div></div><div class="grid2"><div class="panel"><h2>Other unknown cities</h2><a class="text-link" href="/cities/{pid}">Manage city mappings</a><table><tr><th>City</th><th>Rows</th></tr>{b}</table></div><div class="panel"><h2>Missing products / rates</h2><p class="muted" style="margin:8px 0 14px">Select an identified market and validate the observed selling price and commission. Unconfirmed prices may be remises and are never added automatically. Saving immediately links missing products and synchronizes commissions.</p><div class="table-wrap"><table><tr><th>Product</th><th>Market</th><th>Delivered price</th><th>Orders</th><th>Action</th></tr>{d}</table></div></div></div>'''
+    </div>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}<div class="panel"><div class="panel-head"><h2>Unmatched media buyers</h2><span class="pill">{sum(x['cnt'] for x in ub)} deliveries</span></div><p class="muted">Assign a source name once. The alias is remembered and unassigned historical deliveries and spend are linked automatically.</p><div class="table-wrap"><table><tr><th>Source</th><th>Imported name</th><th>Rows</th><th>Assign to buyer</th></tr>{a}</table></div></div><div class="panel" id="expedition-review"><div class="panel-head"><h2>Expédition — individual delivery review</h2><span class="pill warn">{sum(x['market_id'] is None for x in exp)} pending</span></div><p class="muted">Each tracking number has its own country. No blanket mapping of Expédition is created. Saved choices survive reimports.</p><div class="table-wrap"><table><tr><th>Tracking</th><th>Buyer</th><th>Product</th><th>Country</th><th>Assign country</th></tr>{e}</table></div></div><div class="grid2" id="country-resolution"><div class="panel"><h2>Other unknown cities</h2><p class="muted">Choose the correct country for a normal city and save to synchronize products. Expedition orders must be assigned individually above. City mappings are reused in future months.</p><a class="text-link" href="/cities/{pid}#new-city">+ Add new city / manage mappings</a><table><tr><th>City</th><th>Rows</th><th>Assign country</th></tr>{b}</table></div><div class="panel"><h2>Missing products / rates</h2><p class="muted" style="margin:8px 0 14px">Select an identified market and validate the observed selling price and commission. Unconfirmed prices may be remises and are never added automatically. Saving immediately links missing products and synchronizes commissions.</p><div class="table-wrap"><table><tr><th>Product</th><th>Market</th><th>Delivered price</th><th>Orders</th><th>Action</th></tr>{d}</table></div></div></div>'''
     return page('Review',body,p)
 
 def imports_page(pid):
@@ -816,6 +826,23 @@ class H(BaseHTTPRequestHandler):
                 return self.out(page('New Month',
                     '<section class="panel narrow"><h2>Invalid month</h2><p>Please enter a valid year (2000–2100) and month (1–12).</p><a class="btn" href="/new">Try again</a></section>'),400)
             return self.redirect(f'/dashboard/{pid}')
+        if path.startswith('/review/city/'):
+            if not can_operate():return self.forbidden('Read-only viewer account')
+            pid=int(path.split('/')[-1]);f=self.form()
+            try:
+                city=(f.get('city') or '').strip()
+                if not city:
+                    raise ValueError('City is required')
+                c=db()
+                try:
+                    unresolved=c.execute('select count(*) n from deliveries where period_id=? and market_id is null and city=?',(pid,city)).fetchone()['n']
+                finally:c.close()
+                if not unresolved:
+                    raise ValueError('This city has no unresolved orders in the selected month. Refresh Review Center.')
+                add_city_mapping(city,f.get('market'))
+                return self.out(review_page(pid,f"City {city} mapped successfully. Deliveries and product commissions synchronized; add any missing product offers below."))
+            except (ValueError,TypeError) as e:
+                return self.out(review_page(pid,str(e)),400)
         if path.startswith('/review/product-add/'):
             if not can_operate():return self.forbidden('Read-only viewer account')
             pid=int(path.split('/')[-1]);f=self.form()
