@@ -47,9 +47,21 @@ def init_db(reset=False):
         id integer primary key, period_id integer not null, source text not null,
         tracking_key text not null, market_id integer not null, decided_at text,
         unique(period_id,source,tracking_key))''')
+    c.executescript("""create table if not exists delivery_corrections(
+        id integer primary key, period_id integer not null, source text not null,
+        tracking_key text not null, product_id integer not null,
+        quantity integer not null, unit_price real not null, total_price real not null,
+        original_price real, original_product_raw text, note text not null,
+        edited_by integer, updated_at text not null,
+        unique(period_id,source,tracking_key));
+    create table if not exists delivery_correction_audit(
+        id integer primary key, period_id integer, source text, tracking_key text,
+        delivery_id integer, old_product_id integer, new_product_id integer,
+        old_quantity integer, new_quantity integer, old_price real, new_price real,
+        note text, edited_by integer, changed_at text);""")
     # Lightweight migrations for users upgrading an existing YOUSSEF.COM database.
     cols={r['name'] for r in c.execute('pragma table_info(deliveries)')}
-    for col,ctype in [('delivery_date','text'),('product_id','integer'),('commission_rule_id','integer'),('tracking_number','text'),('upsell_candidate_mad','real default 0'),('upsell_decision',"text default 'NONE'"),('upsell_decided_at','text')]:
+    for col,ctype in [('delivery_date','text'),('product_id','integer'),('commission_rule_id','integer'),('tracking_number','text'),('upsell_candidate_mad','real default 0'),('upsell_decision',"text default 'NONE'"),('upsell_decided_at','text'),('quantity','integer default 1'),('manual_corrected','integer default 0'),('manual_note','text')]:
         if col not in cols:c.execute(f'alter table deliveries add column {col} {ctype}')
     bcols={r['name'] for r in c.execute('pragma table_info(buyers)')}
     for col,ctype in [('left_at','text'),('leave_reason','text')]:
@@ -322,6 +334,7 @@ def reset_month_delivery_spend_data(period_id,confirm_label,actor_id=None):
             c.execute("""delete from offer_recalc_audit where period_id=?""",(period_id,)) if c.execute(
                 "select 1 from sqlite_master where type='table' and name='offer_recalc_audit'").fetchone() else None
             c.execute('delete from delivery_market_overrides where period_id=?',(period_id,))
+            c.execute('delete from delivery_corrections where period_id=?',(period_id,))
             c.execute('delete from deliveries where period_id=?',(period_id,))
             c.execute('delete from spend where period_id=?',(period_id,))
             c.execute("""delete from imports where period_id=? and
@@ -590,12 +603,29 @@ def recalculate_offers(product_id, preview=False):
         for d in ds:
             report['orders']+=1
             code=d['market_code'];price=float(d['price'] or 0)
-            offer,is_remise,multi,classification=classify_sale(c,product_id,d['product_raw'],price)
+            qty=max(1,int(d['quantity'] or 1))
+            manual=bool(d['manual_corrected'])
+            unit_price=price/qty
+            if manual:
+                # A corrected multi-piece order is not an upsell merely because
+                # its total is greater than the normal one-piece selling price.
+                offers=offers_for(c,product_id)
+                if not offers:continue
+                exact=[o for o in offers if abs(float(o['price'])-unit_price)<.005]
+                higher=[o for o in offers if float(o['price'])>unit_price+.005]
+                offer=exact[0] if exact else (min(higher,key=lambda o:float(o['price'])) if higher else max(offers,key=lambda o:float(o['price'])))
+                is_remise=bool(higher and not exact)
+                multi=False
+                classification='MANUAL_CORRECTION'
+            else:
+                offer,is_remise,multi,classification=classify_sale(c,product_id,d['product_raw'],price)
             if not offer:continue
-            base=float(offer['price']);usd,mad=(0.0,float(offer['commission'])) if code=='MAROC' else (float(offer['commission']),0.0)
+            base=float(offer['price'])
+            commission=float(offer['commission'])*qty
+            usd,mad=(0.0,commission) if code=='MAROC' else (commission,0.0)
             st=c.execute('select * from settings where period_id=?',(d['period_id'],)).fetchone()
             rate=effective_price_rate(c,code,d['product_rate'])
-            candidate=upsell_values(code,st,base,price,rate,multi) if st and rate>0 else 0.0
+            candidate=0.0 if manual else (upsell_values(code,st,base,price,rate,multi) if st and rate>0 else 0.0)
             old_dec=(d['upsell_decision'] or 'NONE').upper()
             if candidate>0 and code=='MAROC':decision='AUTO';paid=candidate
             elif candidate>0 and code in AFRICA_CODES:
@@ -603,10 +633,11 @@ def recalculate_offers(product_id, preview=False):
                 paid=candidate if decision=='APPROVED' else 0.0
             else:decision='NONE';paid=0.0
             old_r=c.execute('select * from remise_reviews where delivery_id=?',(d['id'],)).fetchone()
-            new_remise=bool(is_remise and not multi and d['buyer_id'] and base>price)
+            reference_total=base*qty
+            new_remise=bool(is_remise and not multi and d['buyer_id'] and reference_total>price)
             old_remise_dec=old_r['decision'] if old_r else None
-            new_remise_dec=(old_remise_dec if old_r and new_remise and abs(float(old_r['reference_price'])-base)<.005 and abs(float(old_r['delivered_price'])-price)<.005 and abs(float(old_r['rate_mad'])-rate)<.00001 else 'PENDING') if new_remise else None
-            changed=(abs(float(d['base_commission_usd'] or 0)-usd)>.0001 or abs(float(d['base_commission_mad'] or 0)-mad)>.0001 or abs(float(d['upsell_candidate_mad'] or 0)-candidate)>.0001 or abs(float(d['upsell_mad'] or 0)-paid)>.0001 or old_dec!=decision or abs(float(d['base_price_local'] or 0)-base)>.0001 or bool(old_r)!=new_remise or (old_r and new_remise and (abs(float(old_r['reference_price'])-base)>.005 or abs(float(old_r['gap_mad'])-(base-price)*rate)>.0001)))
+            new_remise_dec=(old_remise_dec if old_r and new_remise and abs(float(old_r['reference_price'])-reference_total)<.005 and abs(float(old_r['delivered_price'])-price)<.005 and abs(float(old_r['rate_mad'])-rate)<.00001 else 'PENDING') if new_remise else None
+            changed=(abs(float(d['base_commission_usd'] or 0)-usd)>.0001 or abs(float(d['base_commission_mad'] or 0)-mad)>.0001 or abs(float(d['upsell_candidate_mad'] or 0)-candidate)>.0001 or abs(float(d['upsell_mad'] or 0)-paid)>.0001 or old_dec!=decision or abs(float(d['base_price_local'] or 0)-base)>.0001 or bool(old_r)!=new_remise or (old_r and new_remise and (abs(float(old_r['reference_price'])-reference_total)>.005 or abs(float(old_r['gap_mad'])-(reference_total-price)*rate)>.0001)))
             # A rate-only edit must also refresh stored conversions and remise values.
             changed = changed or abs(float(d['local_mad'] or 0)-rate)>.00001 or bool(old_r and new_remise and abs(float(old_r['rate_mad'] or 0)-rate)>.00001)
             if not changed:continue
@@ -621,8 +652,8 @@ def recalculate_offers(product_id, preview=False):
             if classification=='HIGH_PRICE_REVIEW':status.append('INFERRED UPSELL - VERIFY QUANTITY')
             c.execute("""update deliveries set base_commission_usd=?,base_commission_mad=?,base_price_local=?,local_mad=?,upsell_candidate_mad=?,upsell_mad=?,upsell_decision=?,commission_rule_id=NULL,status=? where id=?""",(usd,mad,base,rate,candidate,paid,decision,', '.join(dict.fromkeys(status)) or 'OK',d['id']))
             if new_remise:
-                gap=round(base-price,4)
-                c.execute("""insert into remise_reviews(delivery_id,period_id,buyer_id,product_id,reference_price,delivered_price,gap_local,rate_mad,gap_mad,decision) values(?,?,?,?,?,?,?,?,?,?) on conflict(delivery_id) do update set buyer_id=excluded.buyer_id,product_id=excluded.product_id,reference_price=excluded.reference_price,delivered_price=excluded.delivered_price,gap_local=excluded.gap_local,rate_mad=excluded.rate_mad,gap_mad=excluded.gap_mad,decision=excluded.decision""",(d['id'],d['period_id'],d['buyer_id'],product_id,base,price,gap,rate,round(gap*rate,4),new_remise_dec))
+                gap=round(reference_total-price,4)
+                c.execute("""insert into remise_reviews(delivery_id,period_id,buyer_id,product_id,reference_price,delivered_price,gap_local,rate_mad,gap_mad,decision) values(?,?,?,?,?,?,?,?,?,?) on conflict(delivery_id) do update set buyer_id=excluded.buyer_id,product_id=excluded.product_id,reference_price=excluded.reference_price,delivered_price=excluded.delivered_price,gap_local=excluded.gap_local,rate_mad=excluded.rate_mad,gap_mad=excluded.gap_mad,decision=excluded.decision""",(d['id'],d['period_id'],d['buyer_id'],product_id,reference_total,price,gap,rate,round(gap*rate,4),new_remise_dec))
             else:c.execute('delete from remise_reviews where delivery_id=?',(d['id'],))
         if not preview:c.commit()
         return report
@@ -761,7 +792,22 @@ def import_deliveries(period_id,path,global_file=False):
         if prod and not order_is_multi(rawprod) and is_remise and bid:
             gap=round(baseprice-price,4);gap_mad=round(gap*localmad,4);rid=c.execute('select last_insert_rowid() id').fetchone()['id'];c.execute('insert into remise_reviews(delivery_id,period_id,buyer_id,product_id,reference_price,delivered_price,gap_local,rate_mad,gap_mad,decision) values(?,?,?,?,?,?,?,?,?,?)',(rid,period_id,bid,product_id,baseprice,price,gap,localmad,gap_mad,old_remises.get(norm(tracking),'PENDING')))
         n+=1;w+=1 if status else 0
-    c.execute('insert into imports(period_id,kind,filename,rows_imported,warnings,created_at) values(?,?,?,?,?,?)',(period_id,'DELIVERIES_'+src,Path(path).name,n,w,datetime.now().isoformat(timespec='seconds')));c.commit();c.close();return n,w
+    # Reapply approved manual corrections after an Excel re-import, by tracking key.
+    # Never apply a correction to an ambiguous/duplicated tracking number.
+    corrected=0
+    corrections=c.execute('select * from delivery_corrections where period_id=? and source=?',(period_id,src)).fetchall()
+    for fix in corrections:
+        matches=[r for r in c.execute('select id,tracking_number from deliveries where period_id=? and source=?',(period_id,src)).fetchall() if norm(r['tracking_number'])==fix['tracking_key']]
+        if len(matches)!=1:continue
+        c.execute("""update deliveries set product_id=?,product_raw=(select name from products where id=?),
+            product_norm=(select name_norm from products where id=?),quantity=?,price=?,
+            manual_corrected=1,manual_note=?,status='OK' where id=?""",
+            (fix['product_id'],fix['product_id'],fix['product_id'],fix['quantity'],fix['total_price'],fix['note'],matches[0]['id']))
+        corrected+=1
+    c.execute('insert into imports(period_id,kind,filename,rows_imported,warnings,created_at) values(?,?,?,?,?,?)',(period_id,'DELIVERIES_'+src,Path(path).name,n,w,datetime.now().isoformat(timespec='seconds')))
+    c.commit();c.close()
+    if corrected:sync_all_product_deliveries()
+    return n,w
 
 def import_spend(period_id,path,code):
     wb=load_workbook(path,read_only=True,data_only=True);ws=wb.active;it=ws.iter_rows(values_only=True);hdr=[str(x or '').strip() for x in next(it)];ix={h:i for i,h in enumerate(hdr)};c=db();mid=market_id(c,code);c.execute('delete from spend where period_id=? and market_id=?',(period_id,mid));n=w=0
@@ -808,14 +854,14 @@ def buyer_calc(period_id,buyer_id,include_history=True):
             auto_credit=max(0.0,-float(prev_calc['final']))
     credit_ded=manual_credit+auto_credit
     gross=total_base_mad+total_upsell; final=gross-usdt_ded_mad+bonus-remise_ded-credit_ded; diff=float(a['usdt_sent'])-total_spend; recon_target=float(a['charges'])+float(a['test_spend'])+float(a['wallet_rest']); recon_gap=diff-recon_target
-    prodrows=c.execute("""select d.market_id,d.product_norm,m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0),2) else round(coalesce(d.base_commission_usd,0),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
+    prodrows=c.execute("""select d.market_id,d.product_norm,m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0)/max(1,coalesce(d.quantity,1)),2) else round(coalesce(d.base_commission_usd,0)/max(1,coalesce(d.quantity,1)),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
     # Group the same recorded deliveries used in the product totals by their
     # actual per-delivery base commission (not today's offer or product master).
     # Group on market_id + product_norm to prevent collisions across markets.
     breakdown_rows=c.execute("""select d.market_id,d.product_norm,
-        round(case when m.code='MAROC' then coalesce(d.base_commission_mad,0)
-                   else coalesce(d.base_commission_usd,0) end,2) unit_commission,
-        count(*) deliveries
+        round(case when m.code='MAROC' then coalesce(d.base_commission_mad,0)/max(1,coalesce(d.quantity,1))
+                   else coalesce(d.base_commission_usd,0)/max(1,coalesce(d.quantity,1)) end,2) unit_commission,
+        sum(max(1,coalesce(d.quantity,1))) deliveries
         from deliveries d join markets m on m.id=d.market_id
         where d.period_id=? and d.buyer_id=?
         group by d.market_id,d.product_norm,unit_commission
@@ -914,6 +960,93 @@ def set_buyer_team_status(buyer_id,leave=True,reason=''):
     c.commit();c.close()
 
 
+
+def order_records(period_id, search='', limit=200):
+    """Read-only order list. Tracking searches can locate corrected orders."""
+    c=db()
+    try:
+        search=str(search or '').strip()
+        q="""select d.id,d.tracking_number,d.order_id,d.delivery_date,d.product_raw,
+            d.price,d.quantity,d.manual_corrected,d.status,d.source,
+            b.name buyer,m.name market
+            from deliveries d left join buyers b on b.id=d.buyer_id
+            left join markets m on m.id=d.market_id
+            where d.period_id=?"""
+        args=[period_id]
+        if search:
+            q+=" and (d.tracking_number like ? or d.order_id like ? or d.product_raw like ?)"
+            args.extend(['%'+search+'%']*3)
+        q+=" order by d.id desc limit ?"
+        args.append(int(limit))
+        return [dict(r) for r in c.execute(q,args).fetchall()]
+    finally:c.close()
+
+def order_detail_record(period_id,delivery_id):
+    c=db()
+    try:
+        row=c.execute("""select d.*,m.name market_name,m.code market_code,b.name buyer_name
+            from deliveries d left join markets m on m.id=d.market_id
+            left join buyers b on b.id=d.buyer_id where d.period_id=? and d.id=?""",
+            (period_id,delivery_id)).fetchone()
+        if not row:raise ValueError('Order not found in this month')
+        d=dict(row)
+        d['products']=[dict(x) for x in c.execute('select id,name,price_local from products where market_id=? order by name',(d['market_id'],)).fetchall()] if d['market_id'] else []
+        key=norm(d['tracking_number'])
+        correction=c.execute('select * from delivery_corrections where period_id=? and source=? and tracking_key=?',(period_id,d['source'],key)).fetchone() if key else None
+        d['correction']=dict(correction) if correction else None
+        d['audit']=[dict(x) for x in c.execute('select * from delivery_correction_audit where period_id=? and source=? and tracking_key=? order by id desc limit 20',(period_id,d['source'],key)).fetchall()] if key else []
+        return d
+    finally:c.close()
+
+def save_order_correction(period_id,delivery_id,product_id,quantity,unit_price,note,editor_id=None):
+    """Save an audited, tracking-persistent correction without changing product offers."""
+    import math
+    try:
+        if str(quantity).strip()!=str(int(quantity)):
+            raise ValueError('Quantity must be a whole number')
+        quantity=int(quantity);unit_price=float(unit_price);product_id=int(product_id)
+    except (TypeError,ValueError):raise ValueError('Valid product, quantity and unit price are required')
+    note=str(note or '').strip()
+    if not 1<=quantity<=100 or not math.isfinite(unit_price) or unit_price<=0 or unit_price>100000000:
+        raise ValueError('Invalid quantity or unit price')
+    if len(note)<5 or len(note)>500:raise ValueError('A correction reason of 5 to 500 characters is required')
+    total=round(quantity*unit_price,4)
+    c=db()
+    try:
+        c.execute('begin immediate')
+        d=c.execute('select * from deliveries where period_id=? and id=?',(period_id,delivery_id)).fetchone()
+        if not d:raise ValueError('Order not found')
+        key=norm(d['tracking_number'])
+        if not key:raise ValueError('Tracking number is required for persistent corrections')
+        duplicates=[r for r in c.execute('select tracking_number from deliveries where period_id=? and source=?',(period_id,d['source'])).fetchall() if norm(r['tracking_number'])==key]
+        if len(duplicates)!=1:raise ValueError('Tracking is not unique; correction blocked')
+        product=c.execute('select * from products where id=? and market_id=?',(product_id,d['market_id'])).fetchone()
+        if not product:raise ValueError('Select an existing product from the order country')
+        if not offers_for(c,product_id):raise ValueError('This product has no configured commission offer')
+        prev=c.execute('select * from delivery_corrections where period_id=? and source=? and tracking_key=?',(period_id,d['source'],key)).fetchone()
+        stamp=datetime.now().isoformat(timespec='seconds')
+        c.execute("""insert into delivery_corrections(period_id,source,tracking_key,product_id,quantity,unit_price,total_price,
+            original_price,original_product_raw,note,edited_by,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?)
+            on conflict(period_id,source,tracking_key) do update set
+            product_id=excluded.product_id,quantity=excluded.quantity,unit_price=excluded.unit_price,
+            total_price=excluded.total_price,note=excluded.note,edited_by=excluded.edited_by,updated_at=excluded.updated_at""",
+            (period_id,d['source'],key,product_id,quantity,unit_price,total,
+             prev['original_price'] if prev else d['price'],
+             prev['original_product_raw'] if prev else d['product_raw'],note,editor_id,stamp))
+        c.execute("""insert into delivery_correction_audit(period_id,source,tracking_key,delivery_id,
+            old_product_id,new_product_id,old_quantity,new_quantity,old_price,new_price,note,edited_by,changed_at)
+            values(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (period_id,d['source'],key,delivery_id,d['product_id'],product_id,
+             d['quantity'] or 1,quantity,d['price'],total,note,editor_id,stamp))
+        c.execute("""update deliveries set product_id=?,product_raw=?,product_norm=?,price=?,quantity=?,
+            manual_corrected=1,manual_note=?,status='OK' where id=?""",
+            (product_id,product['name'],norm(product['name']),total,quantity,note,delivery_id))
+        c.commit()
+    except Exception:
+        c.rollback();raise
+    finally:c.close()
+    return recalculate_offers(product_id)
+
 def period_summary(period_id):
     c=db(); buyers=c.execute('select id from buyers order by case status when "CURRENT" then 0 else 1 end,name').fetchall(); c.close(); return [buyer_calc(period_id,b['id']) for b in buyers]
 
@@ -926,7 +1059,7 @@ def missing_product_offer_rows(period_id):
     c=db()
     try:
         rows=c.execute("""select d.market_id,m.code market_code,m.name market_name,
-            d.product_raw,d.price,count(*) cnt
+            d.product_raw,d.price,count(*) cnt,min(d.id) sample_id
             from deliveries d left join markets m on m.id=d.market_id
             where d.period_id=? and
               (d.product_id is null or d.status like '%MISSING PRODUCT%'
@@ -942,7 +1075,7 @@ def missing_product_offer_rows(period_id):
             offer=c.execute('select id from product_offers where product_id=? and abs(price-?)<0.005',
                             (existing['id'],price)).fetchone() if existing else None
             result.append(dict(name=name,market_code=market,market_name=d['market_name'] or 'Unassigned',
-                               price=price,count=int(d['cnt']),product_id=existing['id'] if existing else None,
+                               price=price,count=int(d['cnt']),sample_id=int(d['sample_id']),product_id=existing['id'] if existing else None,
                                has_offer=bool(offer),
                                currency=MARKET_CURRENCY.get(market,'') if market else '',
                                single_product=not order_is_multi(d['product_raw'] or '')))

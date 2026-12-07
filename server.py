@@ -270,6 +270,61 @@ def cities_page(pid,error=''):
     body=f'''<section class="hero"><div><span class="eyebrow">Persistent geography rules</span><h1>City Mapping</h1><p>Every saved city is remembered for future months. Unknown cities are stopped for review instead of being assigned to the wrong country.</p></div></section>{err}<div class="grid2"><div class="panel" id="new-city"><div class="panel-head"><div><span class="eyebrow">New mapping</span><h2>Add city</h2></div></div><form method="post" action="/cities/{pid}"><div class="field"><label>City name exactly as it appears in exports</label><input name="city" required placeholder="Example: Tshikapa"></div><div class="field"><label>Country</label><select name="market">{opts}</select></div><button class="btn">+ Save city mapping</button></form></div><div class="panel info-card"><span class="eyebrow">Automatic behavior</span><h2>Saved once, reused every month</h2><p>When a new city is mapped, YOUSSEF.COM immediately reclassifies already imported rows for that city and recalculates product commission, date-based rate and upsell. Future imports recognize it automatically.</p><div class="kpi-mini"><strong>{len(maps)}</strong><span>saved city mappings</span></div></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Needs attention</span><h2>Unknown cities in {esc(p['label'])}</h2></div><span class="pill">{len(unknown)} cities</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th class="num">Deliveries</th><th>Assign country</th></tr></thead><tbody>{unk}</tbody></table></div></div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Master data</span><h2>Saved City to Country mappings</h2></div><span class="pill">Persistent</span></div><div class="table-wrap"><table><thead><tr><th>City</th><th>Country</th><th>Source</th><th></th></tr></thead><tbody>{rows}</tbody></table></div></div>'''
     return page('City Mapping',body,p)
 
+
+def orders_page(pid, search=''):
+    p=period(pid);orders=order_records(pid,search)
+    rows=''.join(f"""<tr><td><strong>{esc(o['tracking_number'] or o['order_id'] or o['id'])}</strong>
+      <small>{esc(o['delivery_date'] or '')}</small></td>
+      <td>{esc(o['buyer'] or o['buyer_raw'] if 'buyer_raw' in o else o['buyer'] or 'Unassigned')}</td>
+      <td>{esc(o['market'] or 'Unassigned')}</td><td>{esc(o['product_raw'][:90])}</td>
+      <td class="num">{money(o['price'])}</td><td class="num">{o['quantity'] or 1}</td>
+      <td>{'<span class="pill good">Corrected</span>' if o['manual_corrected'] else '<span class="pill">Imported</span>'}</td>
+      <td><a class="btn secondary compact-btn" href="/order/{pid}/{o['id']}">View / Edit</a></td></tr>""" for o in orders) or '<tr><td colspan="8" class="empty">No matching orders.</td></tr>'
+    body=f"""<section class="hero"><div><span class="eyebrow">Delivery audit</span><h1>Order Details &amp; Corrections</h1>
+    <p>Inspect imported orders and correct mistakes by tracking number. Product master prices and commissions stay unchanged.</p></div></section>
+    <div class="panel"><form method="get" action="/orders/{pid}" style="display:flex;gap:10px;align-items:center">
+    <input name="q" value="{esc(search)}" placeholder="Search tracking number, order ID or product">
+    <button class="btn" type="submit">Search orders</button></form></div>
+    <div class="panel"><div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Buyer</th><th>Country</th>
+    <th>Product</th><th>Order total</th><th>Qty</th><th>Source</th><th>Action</th></tr></thead>
+    <tbody>{rows}</tbody></table></div><p class="muted">Showing up to 200 latest matches. Search by tracking to find older orders.</p></div>"""
+    return page('Order Corrections',body,p)
+
+def order_detail_page(pid,did,error=''):
+    p=period(pid);d=order_detail_record(pid,did);fix=d['correction']
+    qty=int(d['quantity'] or 1);total=float(d['price'] or 0);unit=total/qty
+    opts=''.join(f'<option value="{x["id"]}" {"selected" if x["id"]==d["product_id"] else ""}>{esc(x["name"])}</option>' for x in d['products'])
+    audit=''.join(f"""<tr><td>{esc(a['changed_at'])}</td><td>{esc(a['old_price'])} → {esc(a['new_price'])}</td>
+      <td>{a['old_quantity']} → {a['new_quantity']}</td><td>{esc(a['note'])}</td></tr>""" for a in d['audit']) or '<tr><td colspan="4" class="empty">No manual corrections yet.</td></tr>'
+    error_html=f'<div class="notice">{esc(error)}</div>' if error else ''
+    if not d['tracking_number'] or not d['market_id'] or not d['products']:
+        form='<div class="notice">Editing unavailable: this order needs a unique tracking number, assigned country and known product first.</div>'
+    else:
+        form=f"""<form method="post" action="/order/{pid}/{did}" onsubmit="return confirm('Save this order correction and recalculate commissions/remises?')">
+        <div class="formrow"><div class="field"><label>Product</label><select name="product_id" required>{opts}</select></div>
+        <div class="field"><label>Quantity (pieces)</label><input type="number" name="quantity" min="1" max="100" step="1" value="{qty}" required></div>
+        <div class="field"><label>Delivered unit price ({esc(MARKET_CURRENCY.get(d['market_code'],'local'))})</label>
+        <input type="number" name="unit_price" min="0.01" step="0.01" value="{unit:.2f}" required></div></div>
+        <div class="field"><label>Reason for correction (required for audit)</label>
+        <input name="note" maxlength="500" required minlength="5" placeholder="Example: original 90 USD wrong; 2 pieces at 20 USD each"></div>
+        <p class="muted">Total = quantity × delivered unit price. The commission uses the official product offer × quantity.
+        Any discount below the official per-piece price enters Remises Review as PENDING (80% deduction only after approval).
+        Changes are saved by tracking and reapplied on reimport.</p>
+        <button class="btn" type="submit">Save correction &amp; recalculate</button></form>"""
+    body=f"""<section class="hero"><div><span class="eyebrow">Delivery audit · {esc(p['label'])}</span>
+    <h1>Order {esc(d['tracking_number'] or d['order_id'] or str(did))}</h1>
+    <p>{esc(d['market_name'] or 'Unassigned')} · {esc(d['buyer_name'] or d['buyer_raw'])} · {esc(d['delivery_date'] or '')}</p></div>
+    <a class="btn secondary" href="/orders/{pid}">Back to orders</a></section>{error_html}
+    <div class="grid2"><div class="panel"><h2>Recorded order</h2>
+    <p>Product: <strong>{esc(d['product_raw'])}</strong></p>
+    <p>Order total: <strong>{money(total)} {esc(MARKET_CURRENCY.get(d['market_code'],'local'))}</strong> · Quantity: <strong>{qty}</strong></p>
+    <p>Source: {esc(d['source'])} · Import row: {esc(d['source_row'])} · Status: {esc(d['status'])}</p>
+    {f'<p>Original imported total: <strong>{money(fix["original_price"])}</strong> · Original product: {esc(fix["original_product_raw"])}</p>' if fix else ''}
+    </div><div class="panel"><h2>Correct this order</h2>{form}</div></div>
+    <div class="panel"><h2>Correction history</h2><div class="table-wrap"><table>
+    <tr><th>When</th><th>Total (before → after)</th><th>Quantity</th><th>Reason</th></tr>{audit}</table></div></div>"""
+    return page('Order Details',body,p)
+
 def review_page(pid,notice=''):
     p=period(pid);ub,uc,mp=review(pid);exp=expedition_review_rows(pid)
     c=db();buyers=c.execute('select id,name from buyers order by name').fetchall();c.close()
@@ -295,7 +350,7 @@ def review_page(pid,notice=''):
         if not market:
             action='<a class="btn secondary compact-btn" href="#country-resolution">Assign country first ↓</a>'
         elif not item['single_product']:
-            action='<span class="pill warn">Multi-product order — review manually</span>'
+            action=f'<a class="btn secondary compact-btn" href="/order/{pid}/{item["sample_id"]}">View / Edit order</a>'
         elif price<=0:
             action='<span class="pill warn">Invalid price — review manually</span>'
         elif item['has_offer']:
@@ -321,7 +376,7 @@ def review_page(pid,notice=''):
             <td class="num">{money(price)} {currency}</td><td class="num">{cnt}</td><td>{action}</td></tr>""")
     d=''.join(cards) or '<tr><td colspan="5" class="empty">All product rates found.</td></tr>'
     e=''.join(f'''<tr><td>{esc(x["tracking_number"] or x["order_id"] or str(x["id"]))}<small>{esc(x["delivery_date"] or '')}</small></td><td>{esc(x["buyer_raw"])}</td><td>{esc(x["product_raw"][:95])}</td><td>{esc(x["market_name"] or 'Unassigned')}</td><td><form method="post" action="/review/expedition/{pid}" style="display:flex;gap:6px"><input type="hidden" name="delivery_id" value="{x["id"]}"><select name="market_code">{market_opts}</select><button class="btn">Save</button></form></td></tr>''' for x in exp) or '<tr><td colspan="5" class="empty">No Expedition deliveries.</td></tr>'
-    body=f'''<section class="hero"><div><span class="eyebrow">Quality control</span><h1>Review Center</h1><p>Resolve unmatched media buyers and assign Expedition countries per tracking number.</p></div></section>
+    body=f'''<section class="hero"><div><span class="eyebrow">Quality control</span><h1>Review Center</h1><p>Resolve unmatched media buyers and assign Expedition countries per tracking number.</p><p style="margin-top:10px"><a class="btn secondary compact-btn" href="/orders/{pid}">View / Edit imported orders</a></p></div></section>
     <div class="panel" style="background:linear-gradient(110deg,#f2f8ff,#f2fcf9);border:1px solid #cfe3ee">
       <div class="panel-head" style="flex-wrap:wrap"><div><span class="eyebrow">Live reconciliation</span><h2>Sync Review Center</h2><p class="muted">Repair unresolved product and buyer links, then refresh imported commissions, remises and upsells across every month.</p></div>
       <form method="post" action="/review/sync/{pid}" onsubmit="return confirm('Synchronize the Review Center and recalculate linked commissions for all months?')"><button class="btn" type="submit">↻ Sync Review Center</button></form></div>
@@ -759,6 +814,14 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/adjustments/'):return self.out(adjustments_page(int(path.split('/')[-1])))
         if path.startswith('/cities/'):return self.out(cities_page(int(path.split('/')[-1])))
         if path.startswith('/african-upsells/'):return self.out(african_upsells_page(int(path.split('/')[-1]),query.get('status',['PENDING'])[0]))
+        if path.startswith('/orders/'):
+            if is_viewer():return self.forbidden('Read-only viewer account')
+            return self.out(orders_page(int(path.split('/')[-1]),query.get('q',[''])[0]))
+        if path.startswith('/order/'):
+            if is_viewer():return self.forbidden('Read-only viewer account')
+            parts=path.strip('/').split('/')
+            try:return self.out(order_detail_page(int(parts[1]),int(parts[2])))
+            except ValueError as e:return self.out(page('Order not found',f'<div class="panel">{esc(e)}</div>'),404)
         if path.startswith('/review/'):return self.out(review_page(int(path.split('/')[-1])))
         if path.startswith('/imports/'):return self.out(imports_page(int(path.split('/')[-1])))
         if path.startswith('/commission-rules/'):
@@ -827,6 +890,15 @@ class H(BaseHTTPRequestHandler):
                 return self.out(page('New Month',
                     '<section class="panel narrow"><h2>Invalid month</h2><p>Please enter a valid year (2000–2100) and month (1–12).</p><a class="btn" href="/new">Try again</a></section>'),400)
             return self.redirect(f'/dashboard/{pid}')
+        if path.startswith('/order/'):
+            if not can_operate():return self.forbidden('Read-only viewer account')
+            parts=path.strip('/').split('/');pid=int(parts[1]);did=int(parts[2]);f=self.form()
+            try:
+                save_order_correction(pid,did,f.get('product_id'),f.get('quantity'),f.get('unit_price'),
+                                      f.get('note'),request_user().get('id'))
+                return self.redirect(f'/order/{pid}/{did}')
+            except (ValueError,TypeError) as e:
+                return self.out(order_detail_page(pid,did,str(e)),400)
         if path.startswith('/review/city/'):
             if not can_operate():return self.forbidden('Read-only viewer account')
             pid=int(path.split('/')[-1]);f=self.form()
