@@ -334,6 +334,7 @@ def reset_month_delivery_spend_data(period_id,confirm_label,actor_id=None):
             c.execute("""delete from offer_recalc_audit where period_id=?""",(period_id,)) if c.execute(
                 "select 1 from sqlite_master where type='table' and name='offer_recalc_audit'").fetchone() else None
             c.execute('delete from delivery_market_overrides where period_id=?',(period_id,))
+            c.execute('delete from delivery_corrections where period_id=?',(period_id,))
             c.execute('delete from deliveries where period_id=?',(period_id,))
             c.execute('delete from spend where period_id=?',(period_id,))
             c.execute("""delete from imports where period_id=? and
@@ -1055,7 +1056,7 @@ def missing_product_offer_rows(period_id):
     c=db()
     try:
         rows=c.execute("""select d.market_id,m.code market_code,m.name market_name,
-            d.product_raw,d.price,count(*) cnt
+            d.product_raw,d.price,count(*) cnt,min(d.id) sample_id
             from deliveries d left join markets m on m.id=d.market_id
             where d.period_id=? and
               (d.product_id is null or d.status like '%MISSING PRODUCT%'
@@ -1071,7 +1072,7 @@ def missing_product_offer_rows(period_id):
             offer=c.execute('select id from product_offers where product_id=? and abs(price-?)<0.005',
                             (existing['id'],price)).fetchone() if existing else None
             result.append(dict(name=name,market_code=market,market_name=d['market_name'] or 'Unassigned',
-                               price=price,count=int(d['cnt']),product_id=existing['id'] if existing else None,
+                               price=price,count=int(d['cnt']),sample_id=int(d['sample_id']),product_id=existing['id'] if existing else None,
                                has_offer=bool(offer),
                                currency=MARKET_CURRENCY.get(market,'') if market else '',
                                single_product=not order_is_multi(d['product_raw'] or '')))
