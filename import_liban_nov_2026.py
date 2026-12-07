@@ -31,15 +31,20 @@ def apply_liban_nov_2026(db, norm, recalculate_offers=None):
             backup = sqlite3.connect(str(backup_path))
             try: c.backup(backup)
             finally: backup.close()
+        rate_row = c.execute("select mad_rate from currency_rates where currency='USD'").fetchone() if c.execute("select name from sqlite_master where type='table' and name='currency_rates'").fetchone() else None
+        usd_rate = float(rate_row['mad_rate']) if rate_row and rate_row['mad_rate'] else 9.4
         added = offers = updated = 0
         now = datetime.now().isoformat(timespec='seconds')
         c.execute('begin immediate')
         for name,price,commission in rows:
             p = c.execute('select id from products where name_norm=? and market_id=?',(norm(name),mid)).fetchone()
-            if p: product_id = p['id']
+            if p:
+                product_id = p['id']
+                c.execute('update products set name=?,commission_usd=?,price_local=? where id=?',
+                          (name,commission,price,product_id))
             else:
                 c.execute('insert into products(name,name_norm,market_id,commission_usd,commission_mad,price_local,local_mad) values(?,?,?,?,?,?,?)',
-                          (name,norm(name),mid,commission,0,price,9.4))
+                          (name,norm(name),mid,commission,0,price,usd_rate))
                 product_id = c.execute('select last_insert_rowid() id').fetchone()['id']
                 c.execute('insert into commission_rules(product_id,start_date,end_date,amount,currency,note,created_at) values(?,?,?,?,?,?,?)',
                           (product_id,'1900-01-01',None,commission,'USD','Lebanon Nov 2026 approved catalog',now))
