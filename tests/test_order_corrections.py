@@ -20,7 +20,9 @@ class OrderCorrectionTests(unittest.TestCase):
         self.period = app.ensure_period(2026, 11)
         c = app.db()
         self.market = app.market_id(c, 'LEBANON')
-        self.buyer = c.execute('select id from buyers limit 1').fetchone()['id']
+        buyer = c.execute('select id,name from buyers limit 1').fetchone()
+        self.buyer = buyer['id']
+        self.buyer_name = buyer['name']
         c.execute('insert into products(name,name_norm,market_id,commission_usd,price_local) values(?,?,?,?,?)',
                   ('Comprimés d’engrais organique', app.norm('Comprimés d’engrais organique'),
                    self.market, 8.5, 25))
@@ -73,7 +75,7 @@ class OrderCorrectionTests(unittest.TestCase):
         header[13]='City'
         header[17]='Delivery Man'
         sheet.append(header)
-        row=['order-1','Delivered','2026-11-07','Test buyer','LB-TEST-123','','Comprimés d’engrais organique',90]+['']*10
+        row=['order-1','Delivered','2026-11-07',self.buyer_name,'LB-TEST-123','','Comprimés d’engrais organique',90]+['']*10
         row[13]='Beirut'
         sheet.append(row)
         path=Path(_TMP.name)/'reimport.xlsx'
