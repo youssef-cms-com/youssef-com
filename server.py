@@ -42,6 +42,14 @@ APP_CSS = r''':root{--nav:#102e57;--nav2:#0b2447;--blue:#4c8ffb;--blue-soft:#edf
 @media(max-width:1050px){.shell{background:var(--bg)}}
 @media(max-width:900px){.user-card-grid,.permission-grid{grid-template-columns:1fr}.user-actions{grid-template-columns:1fr}}
 
+/* Remise status: green approvals, red rejections, light/dark mode */
+tr.remise-approved-row, tr.remise-approved-row:hover{background:#e7f8ee!important;color:#166b47}
+tr.remise-approved-row td{border-bottom-color:#c7ebd6}
+tr.remise-rejected-row, tr.remise-rejected-row:hover{background:#fff0f0!important;color:#9f2626}
+tr.remise-rejected-row td{border-bottom-color:#f6d6d6}
+html[data-theme="dark"] tr.remise-approved-row,html[data-theme="dark"] tr.remise-approved-row:hover{background:#153c30!important;color:#b7f5d0}
+html[data-theme="dark"] tr.remise-rejected-row,html[data-theme="dark"] tr.remise-rejected-row:hover{background:#47272b!important;color:#ffd0d0}
+
 /* v9.4 visual refresh: layered surfaces, motion, accessible focus and fixed sidebar */
 :root{--nav:#0e315a;--nav2:#092342;--bg:#f0f5fb;--line:#dfe8f3;--shadow:0 14px 40px rgba(16,45,83,.075)}
 body{background:radial-gradient(ellipse at 80% 0%,#eaf5ff 0%,transparent 45%),var(--bg)}
@@ -452,8 +460,8 @@ def remises_page(pid):
     body=f'''<section class="hero"><div><span class="eyebrow">Controlled discounts</span><h1>Remises review</h1>
       <p>Local currency gaps convert to MAD using the rate applied to each delivery.
       Only approved remises reduce buyer payouts at {remise_pct*100:.0f}%.
-      Pending remises and their projected 80% deduction update with every search or filter.
-      Rejected remises remain visible in red but are excluded from pending totals.</p></div></section>'''
+      Pending and approved totals, including the approved payout deduction, update with every search or filter.
+      Approved remises appear in green; rejected remises remain red and are excluded from financial totals.</p></div></section>'''
     buyers=sorted({str(r['buyer'] or '') for r in rows if r['buyer']},key=str.casefold)
     products=sorted({str(r['product'] or '') for r in rows if r['product']},key=str.casefold)
     buyers_html=''.join(f'<option value="{esc(n)}">{esc(n)}</option>' for n in buyers)
@@ -482,29 +490,34 @@ def remises_page(pid):
       </div></div>'''
     summary=f'''<div class="panel"><div class="panel-head"><div><span class="eyebrow">Filtered totals</span>
       <h2>Remises by country &amp; currency</h2></div><span class="pill">Deduction rate: {remise_pct*100:.0f}%</span></div>
-      <div class="kpis two" style="margin-bottom:15px">
+      <div class="kpis four" style="margin-bottom:15px">
         <div class="kpi amber"><span>Pending Remises MAD</span><strong id="remises-pending-mad">{money(pending_total)}</strong>
           <small>Only pending — rejected and approved excluded</small></div>
-        <div class="kpi coral"><span>80% of Pending MAD</span><strong id="remises-projected-mad">{money(pending_total*remise_pct)}</strong>
+        <div class="kpi coral"><span>{remise_pct*100:.0f}% of Pending MAD</span><strong id="remises-projected-mad">{money(pending_total*remise_pct)}</strong>
           <small>Potential deduction if pending items are approved; not yet deducted</small></div>
+        <div class="kpi green"><span>Approved Remises MAD</span><strong id="remises-approved-mad">{money(approved)}</strong>
+          <small>Only approved remises for the selected filters</small></div>
+        <div class="kpi green"><span>Approved Deduction MAD ({remise_pct*100:.0f}%)</span><strong id="remises-approved-deduction-mad">{money(approved*remise_pct)}</strong>
+          <small>Amount deducted from the filtered media buyers' commissions</small></div>
       </div>
       <div id="remises-currency-totals" class="muted" style="margin-bottom:12px" aria-live="polite"></div>
       <div class="table-wrap"><table><thead><tr><th>Country</th><th>Currency</th><th class="num">Rows</th>
       <th class="num">Pending gap (local)</th><th class="num">Pending MAD</th>
-      <th class="num">80% Pending MAD</th><th class="num">Approved MAD</th>
+      <th class="num">{remise_pct*100:.0f}% Pending MAD</th><th class="num">Approved MAD</th>
       <th class="num">Approved deduction MAD</th></tr></thead>
-      <tbody>{countries if countries else '<tr><td colspan="7" class="empty">No remise review records this month.</td></tr>'}</tbody></table></div>
-      <p class="muted" style="margin-top:12px">Country and currency totals count only PENDING remises; approved amounts are shown separately for accounting.
+      <tbody>{countries if countries else '<tr><td colspan="8" class="empty">No remise review records this month.</td></tr>'}</tbody></table></div>
+      <p class="muted" style="margin-top:12px">Pending and approved amounts are calculated separately for the selected media buyer, product, status and search.
       If the configured currency rate changed later, run Sync Calculations in Products before comparing historical MAD totals.
       Pending and rejected remises do not reduce payouts. The 80% pending amount is a projection only.</p></div>'''
     entries=[]
     for row in rows:
         mismatch=(' <small class="muted">Rate changed since calculation</small>' if row['rate_changed'] else '')
         rate=(f'{money(row["applied_rate"])} MAD / {esc(row["currency"])}'+mismatch)
-        rejected_style='background:#fff0f0;color:#9f2626;' if row['decision']=='REJECTED' else ''
-        rejected_label=('<strong style="color:#b91c1c">REJECTED</strong>'
-                        if row['decision']=='REJECTED' else esc(row['decision']))
-        entries.append(f'''<tr data-remise-row style="{rejected_style}" data-market="{esc(row['market'])}"
+        decision=row['decision']
+        decision_class=('remise-approved-row' if decision=='APPROVED' else
+                        'remise-rejected-row' if decision=='REJECTED' else '')
+        decision_label=(f'<span class="decision {esc(decision.lower())}">{esc(decision)}</span>')
+        entries.append(f'''<tr data-remise-row class="{decision_class}" data-market="{esc(row['market'])}"
            data-currency="{esc(row['currency'])}" data-local-gap="{float(row['gap_local'] or 0):.6f}"
            data-mad-gap="{float(row['gap_mad'] or 0):.6f}" data-buyer="{esc(row['buyer'])}"
            data-product="{esc(row['product'])}" data-status="{esc(row['decision'])}"
@@ -516,7 +529,7 @@ def remises_page(pid):
            <td class="num">{money(row['reference_price'])}</td>
            <td class="num">{money(row['gap_local'])} {esc(row['currency'])}</td>
            <td>{rate}</td><td class="num">{money(row['gap_mad'])} MAD</td>
-           <td>{rejected_label}</td>
+           <td>{decision_label}</td>
            <td><form method="post" action="/remises/{pid}"><input type="hidden" name="id" value="{row['id']}">
              <button class="btn compact-btn" name="decision" value="APPROVED">Approve</button>
              <button class="btn secondary compact-btn" name="decision" value="REJECTED">Reject</button>
@@ -575,6 +588,8 @@ def remises_page(pid):
         document.getElementById('remises-empty').style.display=shown?'none':'';
         document.getElementById('remises-pending-mad').textContent=number(pending);
         document.getElementById('remises-projected-mad').textContent=number(pending*pct);
+        document.getElementById('remises-approved-mad').textContent=number(approved);
+        document.getElementById('remises-approved-deduction-mad').textContent=number(approved*pct);
         
         document.getElementById('remises-currency-totals').textContent=currency.size?
           'Pending local totals: '+Array.from(currency.entries()).sort((a,b)=>a[0].localeCompare(b[0]))
