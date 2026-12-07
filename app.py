@@ -1002,12 +1002,14 @@ def save_order_correction(period_id,delivery_id,product_id,quantity,unit_price,n
     """Save an audited, tracking-persistent correction without changing product offers."""
     import math
     try:
+        if str(quantity).strip()!=str(int(quantity)):
+            raise ValueError('Quantity must be a whole number')
         quantity=int(quantity);unit_price=float(unit_price);product_id=int(product_id)
     except (TypeError,ValueError):raise ValueError('Valid product, quantity and unit price are required')
     note=str(note or '').strip()
     if not 1<=quantity<=100 or not math.isfinite(unit_price) or unit_price<=0 or unit_price>100000000:
         raise ValueError('Invalid quantity or unit price')
-    if len(note)<5:raise ValueError('A correction reason of at least five characters is required')
+    if len(note)<5 or len(note)>500:raise ValueError('A correction reason of 5 to 500 characters is required')
     total=round(quantity*unit_price,4)
     c=db()
     try:
@@ -1020,6 +1022,7 @@ def save_order_correction(period_id,delivery_id,product_id,quantity,unit_price,n
         if len(duplicates)!=1:raise ValueError('Tracking is not unique; correction blocked')
         product=c.execute('select * from products where id=? and market_id=?',(product_id,d['market_id'])).fetchone()
         if not product:raise ValueError('Select an existing product from the order country')
+        if not offers_for(c,product_id):raise ValueError('This product has no configured commission offer')
         prev=c.execute('select * from delivery_corrections where period_id=? and source=? and tracking_key=?',(period_id,d['source'],key)).fetchone()
         stamp=datetime.now().isoformat(timespec='seconds')
         c.execute("""insert into delivery_corrections(period_id,source,tracking_key,product_id,quantity,unit_price,total_price,
