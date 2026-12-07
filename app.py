@@ -199,6 +199,64 @@ def ensure_period(year,month):
 
 
 
+
+def save_monthly_settings(period_id, form):
+    """Save period-specific conversion rules and verify live payout recalculation.
+
+    USD commissions, spend, bonuses and USDT deductions are computed from
+    settings by buyer_calc on each request, not persisted as MAD snapshots.
+    Consequently no destructive re-import or product-offer sync is necessary.
+    """
+    import math
+    fields=('maroc_spend_mad','other_usd_mad','usdt_mad',
+            'upsell_maroc','upsell_africa','remise_pct')
+    values={}
+    for key in fields:
+        try:
+            value=float(str(form[key]).strip().replace(',', '.'))
+        except (KeyError,ValueError,TypeError):
+            raise ValueError('Invalid numeric value for '+key)
+        if not math.isfinite(value):
+            raise ValueError('Rates must be finite numbers')
+        if key in ('maroc_spend_mad','other_usd_mad','usdt_mad'):
+            if value<=0:raise ValueError('Exchange rates must be greater than zero')
+        else:
+            if not 0<=value<=100:raise ValueError('Percentages must be between 0 and 100')
+            value/=100
+        values[key]=value
+    c=db()
+    try:
+        old=c.execute('select * from settings where period_id=?',(period_id,)).fetchone()
+        if old is None:raise ValueError('Month not found')
+        old=dict(old)
+        buyers=[row['id'] for row in c.execute(
+            """select buyer_id id from deliveries where period_id=? and buyer_id is not null
+               union select buyer_id from spend where period_id=? and buyer_id is not null
+               union select buyer_id from adjustments where period_id=? and buyer_id is not null""",
+            (period_id,period_id,period_id)).fetchall()]
+    finally:c.close()
+    before={bid:buyer_calc(period_id,bid)['final'] for bid in buyers}
+    c=db()
+    try:
+        c.execute('begin immediate')
+        c.execute("""update settings set maroc_spend_mad=?,other_usd_mad=?,usdt_mad=?,
+            upsell_maroc=?,upsell_africa=?,remise_pct=? where period_id=?""",
+            tuple(values[k] for k in fields)+(period_id,))
+        if c.execute('select changes()').fetchone()[0]!=1:
+            raise ValueError('Month settings were not saved')
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:c.close()
+    after={bid:buyer_calc(period_id,bid)['final'] for bid in buyers}
+    return {'changed_fields':[key for key in fields if abs(old[key]-values[key])>0.00000001],
+            'buyers_checked':len(buyers),
+            'before_total':sum(before.values()),'after_total':sum(after.values()),
+            'buyers_updated':sum(abs(after[bid]-before[bid])>.00001 for bid in buyers),
+            'rates':values}
+
+
 def month_reset_counts(period_id):
     """Preview scope of a month-only deliveries/spend reset."""
     c=db()
