@@ -21,7 +21,7 @@ assert 'Assign per order' in html
 assert 'id="expedition-review"' in html
 assert 'Assign country first' in html
 assert '/cities/'+str(pid)+'#new-city' in html
-app.add_city_mapping('Tataouine','TUNISIE')
+app.add_city_mapping('Tataouine','TUNISIA')
 html=server.review_page(pid).decode()
 assert 'Example Product' in html
 assert 'Add product' in html
