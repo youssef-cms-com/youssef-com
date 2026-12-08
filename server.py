@@ -251,6 +251,10 @@ def dashboard(pid):
     <div class="panel"><div class="panel-head"><div><span class="eyebrow">Accès direct</span><h2>Actions rapides</h2></div></div><div class="dash-actions">{quick_actions}</div></div>'''
     return page('Dashboard',body,p)
 
+# v11 approved mockup dashboard, preserving the legacy view above for rollback.
+def dashboard(pid):
+    return render_dashboard(pid,page,request_user())
+
 def buyers_page(pid):
     p=period(pid);xs=period_summary(pid);card_parts=[]
     for x in xs:
