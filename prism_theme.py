@@ -109,3 +109,25 @@ html[data-theme="dark"] .decision.approved{background:#174333;color:#9ff0c1}
 @media(max-width:700px){.appbar{height:auto;min-height:70px;gap:8px;flex-wrap:wrap;padding:13px 14px}.appbar-actions{flex-wrap:wrap}.live-dot,.role-chip{display:none}.kpis.six{grid-template-columns:1fr}.dash-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-market-row{grid-template-columns:minmax(75px,1fr) 60px minmax(65px,1.2fr) 43px;gap:6px}.hero-badge{display:none}.content{padding:18px 12px 35px}.panel{padding:17px}}
 @media(prefers-reduced-motion:reduce){.dash-action{transition:none}}
 '''
+
+PRISM_JS = r'''
+<script>
+(function(){
+  function syncUI(){
+    var dark=document.documentElement.dataset.theme==='dark';
+    document.querySelectorAll('.theme-label').forEach(function(el){el.textContent=dark?'Light mode':'Dark mode'});
+    document.querySelectorAll('.theme-icon').forEach(function(el){el.textContent=dark?'☀':'☾'});
+    document.querySelectorAll('.theme-toggle').forEach(function(el){el.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode')});
+    var path=location.pathname;
+    document.querySelectorAll('[data-nav-link]').forEach(function(a){
+      var href=a.getAttribute('href');
+      if(href===path || (path.startsWith('/order/')&&href.startsWith('/review/')) ||
+          (path.startsWith('/orders/')&&href.startsWith('/review/'))){
+        a.classList.add('active');a.setAttribute('aria-current','page');
+      }
+    });
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',syncUI);
+  else syncUI();
+})();
+</script>'''
