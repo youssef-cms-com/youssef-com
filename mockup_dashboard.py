@@ -1,0 +1,182 @@
+"""Read-only dashboard layout matching the approved YOUSSEF.COM mockup.
+
+All amounts and counts come from the existing production commission engine and
+the selected period. Confirmation and growth rates are deliberately not
+invented because the delivered-order database does not contain their source.
+"""
+from __future__ import annotations
+import calendar
+from collections import defaultdict
+from datetime import datetime
+from app import *
+
+FLAGS={'MAROC':'🇲🇦','RDC':'🇨🇩','LEBANON':'🇱🇧','CAMEROUN':'🇨🇲','GABON':'🇬🇦','CONGO':'🇨🇬','MALI':'🇲🇱',
+       'GUINEE':'🇬🇳','TOGO':'🇹🇬','BENIN':'🇧🇯','TCHAD':'🇹🇩','BURKINA_FASO':'🇧🇫','TUNISIA':'🇹🇳','UAE':'🇦🇪','ITALY':'🇮🇹'}
+COLORS=['#7a2bf4','#16a5ec','#10c77c','#ffb42a','#a8b0d7','#f46d99','#7053d4']
+FR_NAMES={'MAROC':'Maroc','LEBANON':'Liban','CAMEROUN':'Cameroun','GUINEE':'Guinée','TUNISIA':'Tunisie','UAE':'Émirats arabes unis'}
+def market_name(m):return FR_NAMES.get(m.get('code'),m['market'])
+
+def fmt(v):
+    return f'{float(v or 0):,.2f}'
+
+def parse_day(value, year, month):
+    value=str(value or '').strip()
+    if not value:return None
+    for pattern in ('%Y-%m-%d','%Y-%m-%d %H:%M:%S','%Y-%m-%dT%H:%M:%S','%d/%m/%Y','%d-%m-%Y','%m/%d/%Y','%d.%m.%Y'):
+        try:
+            d=datetime.strptime(value[:19] if 'H' in pattern else value[:10],pattern)
+            return d.day if (d.year==year and d.month==month) else None
+        except (ValueError,TypeError):pass
+    return None
+
+def render_dashboard(pid,page_fn,user):
+    p=period(pid)
+    if not p:raise ValueError('Invalid period')
+    buyers=period_summary(pid)
+    active=[x for x in buyers if x['deliveries'] or x['spend_usd'] or x['adj']['usdt_sent'] or x['auto_credit'] or x['manual_credit']]
+    gross=sum(float(x['gross']) for x in active)
+    paid_upsells=sum(int(x['upsell_orders']) for x in active)
+    afups=african_upsell_stats(pid)
+    alerts=[]
+    for x in active:
+        streak,_=negative_streak(pid,x['buyer']['id'])
+        if streak>=3 and x['buyer']['status']=='CURRENT':
+            alerts.append((x['buyer']['name'],streak,x['final']))
+    c=db()
+    try:
+        total_orders=c.execute('select count(*) from deliveries where period_id=?',(pid,)).fetchone()[0]
+        active_products=c.execute('select count(distinct p.id) from products p join product_offers o on o.product_id=p.id').fetchone()[0]
+        pending_remises=c.execute("select count(*) from remise_reviews where period_id=? and decision='PENDING'",(pid,)).fetchone()[0]
+        markets=[dict(x) for x in c.execute('''select m.name market,m.code code,count(*) deliveries,
+            coalesce(sum(d.base_commission_mad),0) native_mad,
+            coalesce(sum(d.base_commission_usd),0) base_usd,
+            coalesce(sum(d.upsell_mad),0) upsell_mad
+            from deliveries d join markets m on m.id=d.market_id
+            where d.period_id=? group by m.id,m.name,m.code
+            order by deliveries desc,m.name''',(pid,)).fetchall()]
+        date_rows=[dict(x) for x in c.execute('''select delivery_date,count(*) cnt
+            from deliveries where period_id=? and delivery_date is not null
+            and trim(delivery_date)!='' group by delivery_date''',(pid,)).fetchall()]
+        settings=c.execute('select other_usd_mad from settings where period_id=?',(pid,)).fetchone()
+    finally:c.close()
+    rate=float(settings['other_usd_mad']) if settings else 9.40
+    market_total=sum(int(m['deliveries']) for m in markets)
+    market_max=max([int(m['deliveries']) for m in markets]+[1])
+    for m in markets:
+        m['gross_mad']=(float(m['native_mad']) if m['code']=='MAROC' else float(m['base_usd'])*rate)+float(m['upsell_mad'])
+    market_display=markets[:4]
+    if len(markets)>4:
+        market_display=markets[:4]+[dict(code='OTHER',market='Autres marchés',deliveries=sum(m['deliveries'] for m in markets[4:]),
+                                      gross_mad=sum(m['gross_mad'] for m in markets[4:]))]
+    market_rows=''.join(
+        f'<div class="mock-market-row" data-market="{esc(m["code"])}" id="market-{esc(m["code"])}">'
+        f'<span class="flag">{FLAGS.get(m["code"],"🌍")}</span><span class="name">{esc(market_name(m))}</span>'
+        f'<span class="count">{m["deliveries"]:,}</span><span class="pct">{(m["deliveries"]/market_total*100) if market_total else 0:.1f}%</span>'
+        f'<div class="track"><div class="fill" style="width:{m["deliveries"]/market_max*100:.1f}%"></div></div></div>'
+        for m in market_display) if market_display else '<p class="mock-empty">Aucune livraison enregistrée pour ce mois.</p>'
+    focus=next((m for m in markets if m['code']=='LEBANON'),markets[0] if markets else None)
+    focus_flag=FLAGS.get(focus['code'],'🌍') if focus else '🌍'
+    focus_name=esc(market_name(focus)) if focus else 'Marchés'
+    focus_count=f'{focus["deliveries"]:,}' if focus else '0'
+    focus_share=f'{focus["deliveries"]/market_total*100:.1f}%' if focus and market_total else '0%'
+    globe=f'''<div class="mock-globe-wrap">
+        <canvas class="mockup-globe" width="440" height="440" role="img"
+            aria-label="Globe animé avec l'Afrique, l'Europe et le Moyen-Orient et les connexions entre marchés"></canvas>
+        <div class="mock-globe-callout"><span class="flag">{focus_flag}</span><div><strong>{focus_name}</strong>
+            <small>{focus_count} livraisons</small><small>{focus_share} du total</small></div></div>
+        <small class="mock-globe-note">Globe interactif animé · Données réelles</small></div>'''
+    days=calendar.monthrange(int(p['year']),int(p['month']))[1]
+    counts=defaultdict(int)
+    for r in date_rows:
+        d=parse_day(r['delivery_date'],int(p['year']),int(p['month']))
+        if d:counts[d]+=int(r['cnt'])
+    if counts:
+        max_count=max(counts.values()) or 1
+        bars=''.join(f'<div class="mock-chart-bar" style="--h:{max(2,counts[d]/max_count*100):.1f}%" title="{d:02d}/{int(p["month"]):02d}: {counts[d]:,} livraisons"></div>' for d in range(1,days+1))
+        smooth=[]
+        for d in range(1,days+1):
+            window=[counts[x] for x in range(max(1,d-6),d+1)]
+            smooth.append(sum(window)/len(window))
+        points=' '.join(f'{(i+.5)/days*100:.2f},{100-min(100,(v/max_count)*100):.2f}' for i,v in enumerate(smooth))
+        dots=''.join(f'<circle cx="{(i+.5)/days*100:.2f}" cy="{100-min(100,(v/max_count)*100):.2f}" r=".65"/>' for i,v in enumerate(smooth) if i%5==0)
+        chart=f'''<div class="mock-daily-chart"><div class="mock-chart-grid"></div>
+            <div class="mock-chart-bars">{bars}</div>
+            <svg class="mock-chart-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="{points}"/>{dots}</svg>
+            <div class="mock-chart-labels"><span>01 {int(p["month"]):02d}</span><span>{max(1,days//4):02d} {int(p["month"]):02d}</span>
+            <span>{days//2:02d} {int(p["month"]):02d}</span><span>{days*3//4:02d} {int(p["month"]):02d}</span>
+            <span>{days:02d} {int(p["month"]):02d}</span></div></div>'''
+        chart_note=f'{sum(counts.values()):,} livraisons avec date renseignée · Moyenne mobile 7 jours'
+    else:
+        chart='<div class="mock-empty">Dates de livraison non disponibles dans les fichiers importés.</div>'
+        chart_note='Aucune série temporelle inventée.'
+    ranked=sorted(active,key=lambda x:x['deliveries'],reverse=True)[:4]
+    buyer_rows=''.join(f'''<tr>
+        <td><a class="buyer-link" href="/buyer/{pid}/{x["buyer"]["id"]}"><span class="avatar">{esc("".join(w[0] for w in x["buyer"]["name"].split()[:2]).upper())}</span><strong>{esc(x["buyer"]["name"])}</strong></a></td>
+        <td class="num">{x["deliveries"]:,}</td><td class="num">{fmt(x["gross"])}</td>
+        <td class="num {"positive" if x["net_profit"]>=0 else "negative"}">{fmt(x["net_profit"])}</td>
+        <td class="num {"positive" if x["final"]>=0 else "negative"}">{fmt(x["final"])}</td></tr>''' for x in ranked)
+    if not buyer_rows:buyer_rows='<tr><td colspan="5" class="mock-empty">Aucun media buyer actif pour ce mois.</td></tr>'
+    market_comm=sorted([m for m in markets if m['gross_mad']>0],key=lambda x:x['gross_mad'],reverse=True)
+    grand=sum(m['gross_mad'] for m in market_comm)
+    comm_top=market_comm[:4]
+    if len(market_comm)>4:comm_top=comm_top+[dict(market='Autres marchés',gross_mad=sum(m['gross_mad'] for m in market_comm[4:]))]
+    current=0
+    stops=[]
+    legend=[]
+    for i,m in enumerate(comm_top):
+        share=m['gross_mad']/grand*100 if grand else 0
+        color=COLORS[i%len(COLORS)]
+        stops.append(f'{color} {current:.2f}% {current+share:.2f}%')
+        current+=share
+        legend.append(f'<div class="item"><i style="background:{color}"></i><span>{esc(m["market"])}</span><strong>{share:.1f}%</strong></div>')
+    gradient='conic-gradient('+','.join(stops)+')' if stops else 'conic-gradient(#e6e2f3 0 100%)'
+    alerts_html=('')
+    if alerts:
+        items=''.join(f'<div><span>{esc(n)} · {st} mois consécutifs négatifs</span><strong>MAD {fmt(v)}</strong></div>' for n,st,v in alerts)
+        alerts_html=f'<details class="mock-alerts"><summary>⚠ {len(alerts)} alertes de payout négatif · Cliquez pour afficher les détails</summary><div class="alert-lines">{items}</div></details>'
+    kpis=[
+        ('purple','⬡','Produits actifs',f'{active_products:,}','Offres configurées','⬡'),
+        ('blue','🚚','Livraisons total',f'{total_orders:,}','Toutes les commandes','🚚'),
+        ('green','✓','Commissions générées',f'{gross:,.0f} MAD','Base + upsells','✓'),
+        ('orange','▱','Upsells payés',f'{paid_upsells:,}',f'{afups["pending"]:,} Afrique en attente','↗'),
+        ('red','◇','Remises à valider',f'{pending_remises:,}','Décisions en attente','◇'),
+    ]
+    kpi_html=''.join(f'''<div class="mock-kpi {kind}"><div class="mock-kpi-top"><span class="mock-kpi-icon">{icon}</span>
+        <span>{esc(label)}</span></div><div class="mock-kpi-bottom"><strong>{esc(value)}</strong>
+        <small class="note">{esc(note)}</small></div><div class="mock-kpi-deco">{deco}</div></div>'''
+        for kind,icon,label,value,note,deco in kpis)
+    actions=[
+        ('⇧','Importer des données',f'/imports/{pid}'),
+        ('⟳','Synchroniser les prix',f'/products/{pid}'),
+        ('▦','Gérer les produits',f'/products/{pid}'),
+        ('◎','Review Center',f'/review/{pid}'),
+        ('◇','Valider les remises',f'/remises/{pid}'),
+        ('♙','Gérer les media buyers',f'/buyers/{pid}'),
+        ('▥','Rapports & Export',f'/export/{pid}')
+    ]
+    action_html=''.join(f'<a class="mock-action" href="{href}"><span class="ico">{icon}</span>{esc(label)}</a>' for icon,label,href in actions)
+    body=f'''<div class="mock-dashboard">
+      {alerts_html}
+      <div class="mock-kpis">{kpi_html}</div>
+      <div class="mock-grid">
+        <section class="mock-panel" id="mock-market-panel"><div class="mock-panel-head"><h2>Performance par marché</h2></div>
+            <div class="mock-market-layout"><div class="mock-market-list">{market_rows}</div>{globe}</div></section>
+        <section class="mock-panel"><div class="mock-panel-head"><h2>Évolution des livraisons</h2></div>
+            <div class="mock-chart-legend"><span><i></i>Livraisons</span><span><i></i>Moyenne mobile 7 jours</span></div>
+            {chart}<p class="mock-chart-note">{esc(chart_note)} · Taux de confirmation non disponible.</p></section>
+      </div>
+      <div class="mock-grid secondary">
+        <section class="mock-panel"><div class="mock-panel-head"><h2>♧ Media Buyers – Top Performance</h2>
+            <a href="/buyers/{pid}">Voir tout →</a></div>
+            <div class="table-wrap"><table class="mock-buyers-table"><thead><tr><th>Media Buyer</th>
+            <th class="num">Livraisons</th><th class="num">Commission MAD</th><th class="num">Net profit MAD</th>
+            <th class="num">Payout MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
+        <section class="mock-panel"><div class="mock-panel-head"><h2>◉ Répartition des commissions</h2></div>
+            <div class="mock-donut-area"><div class="mock-donut" style="background:{gradient}">
+              <div class="mock-donut-center"><strong>{grand:,.0f} MAD</strong><small>Total généré</small></div></div>
+              <div class="mock-donut-legend">{''.join(legend) if legend else '<p class="mock-empty">Aucune commission</p>'}</div></div></section>
+      </div>
+      <section class="mock-panel"><div class="mock-panel-head"><h2>⚡ Actions rapides</h2></div>
+          <div class="mock-actions">{action_html}</div></section>
+    </div>'''
+    return page_fn('Dashboard',body,p)
