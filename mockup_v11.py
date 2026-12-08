@@ -17,6 +17,9 @@ body{background:#fbfaff;color:var(--ink);font-family:Inter,"Segoe UI",Arial,sans
 .sidebar nav a:hover{color:#5f20d8;background:#f0eaff}
 .sidebar nav a.active{background:linear-gradient(90deg,#7028f3,#6621df);box-shadow:0 5px 15px rgba(103,32,223,.19);color:#fff}
 .sidebar nav a.active span{color:#fff}
+.sidebar nav a .nav-count{margin-left:auto;border-radius:20px;padding:3px 7px;font-size:10px;line-height:1.1;color:#fff;font-weight:900;background:#7327ee}
+.sidebar nav a .nav-count.red{background:#fb3868}
+.sidebar nav a.active .nav-count{background:#fff;color:#6923d7}
 .sidebar .nav-heading{color:#515c7c;font-size:10px;letter-spacing:.1px;padding:13px 13px 6px}
 .sidebar-foot{border:1px solid #e5d9ff;background:linear-gradient(135deg,#f7f2ff,#fff);padding:13px;margin:15px 3px 0;border-radius:16px}
 .sidebar-foot b{color:#202045;font-size:15px}.sidebar-foot span{color:#62648a;font-size:10px}
