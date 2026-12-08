@@ -172,9 +172,12 @@ def page(title,body,p=None):
         # Header controls use existing routes and real market names; no dummy actions.
         opts=''.join(f'<option value="{x["id"]}" {"selected" if x["id"]==pid else ""}>{esc(x["label"])}</option>' for x in period_list())
         selector=f'''<label class="period-switch mock-month"><small>📅 Période</small><select aria-label="Choisir le mois" onchange="location.href='/dashboard/'+this.value">{opts}</select></label>'''
+        c=db()
+        try:market_options=c.execute('select code,name from markets order by name').fetchall()
+        finally:c.close()
         market_opts='<option value="">Tous les marchés</option>'+''.join(
-            f'<option value="{esc(code)}">{esc(name)}</option>' for code,name,_ in MARKETS)
-        market_picker=f'''<label class="mock-market-select"><span class="globe-icon">◎</span><select aria-label="Explorer les marchés" onchange="focusMarket(this.value)">{market_opts}</select></label>'''
+            f'<option value="{esc(x["code"])}">{esc(x["name"])}</option>' for x in market_options)
+        market_picker=f'''<label class="mock-market-select" title="Explorer les marchés sur le graphique. Les KPI globaux restent inchangés."><span class="globe-icon">◎</span><select aria-label="Explorer les marchés" onchange="focusMarket(this.value)">{market_opts}</select></label>'''
         sync_button=f'''<form method="post" action="/review/sync/{pid}" onsubmit="return confirm('Synchroniser les commandes et recalculer les liaisons sur tous les mois ?')"><button class="mock-sync" type="submit">⟳ Synchroniser</button></form>'''
         greeting=(u.get('name') or 'Youssef').split()[0]
         topbar=f'''<header class="appbar"><div class="mock-head-greeting"><strong>Bonjour {esc(greeting)} <span class="wave">👋</span></strong><span>Vue globale des performances, livraisons et commissions</span></div><div class="appbar-actions">{selector}{market_picker}{sync_button}<a class="mock-notifications" href="/review/{pid}" title="Ouvrir le Review Center">♧<i></i></a><button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button><span class="admin-chip">{esc(initials)}</span></div></header>'''
