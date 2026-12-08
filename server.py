@@ -185,10 +185,42 @@ def dashboard(pid):
     top_chart=bar_chart([{'market':x['buyer']['name'],'net_profit':x['net_profit']} for x in top],'net_profit',currency=True)
     ups_rank=sorted(active,key=lambda x:x['upsell'],reverse=True)[:6]
     ups_chart=bar_chart([{'market':x['buyer']['name'],'upsell':x['upsell']} for x in ups_rank],'upsell',currency=True)
-    body=f'''<section class="hero"><div><span class="eyebrow">Executive overview</span><h1>Commission Dashboard</h1><p>Clear monthly view of delivery performance, commission, spend, upsells and payouts.</p></div><div class="hero-badge"><span>Period</span><strong>{esc(p['label'])}</strong><small>{esc(p['status'])}</small></div></section>
+    # Display actual delivery counts from the selected period; no demo KPIs.
+    c=db()
+    try:
+        markets=c.execute("""select m.name market,m.code code,count(*) deliveries
+            from deliveries d join markets m on m.id=d.market_id
+            where d.period_id=? group by m.id,m.name,m.code
+            order by deliveries desc,m.name""",(pid,)).fetchall()
+    finally:c.close()
+    market_total=sum(int(x['deliveries']) for x in markets)
+    market_max=max([int(x['deliveries']) for x in markets]+[1])
+    market_icons={'MAROC':'🇲🇦','MOROCCO':'🇲🇦','LEBANON':'🇱🇧','LIBAN':'🇱🇧','RDC':'🇨🇩','UAE':'🇦🇪',
+                  'GABON':'🇬🇦','CAMEROON':'🇨🇲','CONGO':'🇨🇬','MALI':'🇲🇱','BURKINA':'🇧🇫','BENIN':'🇧🇯',
+                  'TOGO':'🇹🇬','TUNISIA':'🇹🇳','ITALY':'🇮🇹'}
+    market_html=''.join(
+        f'<div class="dash-market-row"><strong>{market_icons.get(str(m["code"]).upper(),"🌐")} {esc(m["market"])}</strong>'
+        f'<span class="market-count">{int(m["deliveries"]):,}</span>'
+        f'<div class="dash-market-track"><div class="dash-market-fill" style="width:{int(m["deliveries"])/market_max*100:.1f}%"></div></div>'
+        f'<span class="market-pct">{(int(m["deliveries"])/market_total*100) if market_total else 0:.1f}%</span></div>'
+        for m in markets[:9]) if markets else '<p class="dash-empty">No market deliveries recorded for this month yet.</p>'
+    quick_actions=''.join(
+        f'<a class="dash-action" href="{href}"><span class="dash-action-icon" aria-hidden="true">{icon}</span>{esc(label)}</a>'
+        for label,icon,href in [
+            ('Importer des données','⇧',f'/imports/{pid}'),
+            ('Produits & offres','◇',f'/products/{pid}'),
+            ('Review Center','◎',f'/review/{pid}'),
+            ('Valider les remises','%',f'/remises/{pid}'),
+            ('Media Buyers','♙',f'/buyers/{pid}'),
+            ('Exporter Excel','↓',f'/export/{pid}')
+        ])
+    first_name=(request_user().get('name') or 'Youssef').split()[0]
+    body=f'''<section class="hero"><div><span class="eyebrow">YOUSSEF.COM · Commission intelligence</span><div class="dash-welcome"><h1>Bonjour {esc(first_name)}</h1><span class="welcome-emoji" aria-hidden="true">👋</span></div><p>Vue globale des performances, livraisons et commissions · {esc(p['label'])}</p></div><div class="hero-badge"><span>Période active</span><strong>{esc(p['label'])}</strong><small>{esc(p['status'])}</small></div></section>
     {alert_html}<div class="kpis six"><div class="kpi blue"><span>Total Deliveries</span><strong>{td:,}</strong><small>All mapped markets</small></div><div class="kpi green"><span>Generated CMS</span><strong>MAD {money(gross)}</strong><small>Base commission + upsells</small></div><div class="kpi violet"><span>Total USDT Sent</span><strong>{money(usdt)} USDT</strong><small>Actual monthly transfers</small></div><div class="kpi teal"><span>Net Profit</span><strong>MAD {money(profit)}</strong><small>Commission − system spend</small></div><div class="kpi amber"><span>Paid Upsells</span><strong>MAD {money(ups)}</strong><small>{ups_orders:,} paid · {afups['pending']:,} Africa pending</small></div><div class="kpi coral"><span>Final Payout</span><strong>MAD {money(final)}</strong><small>After USDT, bonus, remise & credit</small></div></div>
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Marchés</span><h2>Performance par marché</h2></div><span class="soft-stats"><span>Livraisons enregistrées <b>{market_total:,}</b></span></span></div><div class="dash-markets">{market_html}</div><p class="dash-note">Répartition basée sur les commandes enregistrées dans le mois sélectionné.</p></div>
     <div class="analytics-grid"><div class="panel"><div class="panel-head"><div><span class="eyebrow">Performance</span><h2>Top media buyers by net profit</h2></div><a class="text-link" href="/buyers/{pid}">View team →</a></div>{top_chart}</div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Upsell intelligence</span><h2>Paid upsell commission by buyer</h2></div><a class="text-link" href="/african-upsells/{pid}">Review {afups['pending']} pending →</a></div>{ups_chart}</div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Team overview</span><h2>Media buyer profitability & payout</h2></div><div class="soft-stats"><span>Bonus <b>{money(bonus)} MAD</b></span><span>Alerts <b>{warn}</b></span></div></div><div class="table-wrap"><table><thead><tr><th>Media Buyer</th><th class="num">DLV</th><th class="num">Gross CMS MAD</th><th class="num">Upsell</th><th class="num">USDT Sent</th><th class="num">Net Profit MAD</th><th class="num">Final Payout MAD</th></tr></thead><tbody>{rows}</tbody></table></div></div>'''
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Team overview</span><h2>Media buyer profitability & payout</h2></div><div class="soft-stats"><span>Bonus <b>{money(bonus)} MAD</b></span><span>Alerts <b>{warn}</b></span></div></div><div class="table-wrap"><table><thead><tr><th>Media Buyer</th><th class="num">DLV</th><th class="num">Gross CMS MAD</th><th class="num">Upsell</th><th class="num">USDT Sent</th><th class="num">Net Profit MAD</th><th class="num">Final Payout MAD</th></tr></thead><tbody>{rows}</tbody></table></div></div>
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Accès direct</span><h2>Actions rapides</h2></div></div><div class="dash-actions">{quick_actions}</div></div>'''
     return page('Dashboard',body,p)
 
 def buyers_page(pid):
