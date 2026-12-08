@@ -9,6 +9,7 @@ import calendar
 from collections import defaultdict
 from datetime import datetime
 from app import *
+from ui_assets import ui_icon, country_flag
 
 def period(pid):
     """Read the requested period without importing server (avoids circular import)."""
@@ -80,12 +81,12 @@ def render_dashboard(pid,page_fn,user):
                                       gross_mad=sum(m['gross_mad'] for m in markets[4:]))]
     market_rows=''.join(
         f'<div class="mock-market-row" data-market="{esc(m["code"])}" id="market-{esc(m["code"])}">'
-        f'<span class="flag">{FLAGS.get(m["code"],"🌍")}</span><span class="name">{esc(market_name(m))}</span>'
+        f'<span class="flag">{country_flag(m["code"],market_name(m))}</span><span class="name">{esc(market_name(m))}</span>'
         f'<span class="count">{m["deliveries"]:,}</span><span class="pct">{(m["deliveries"]/market_total*100) if market_total else 0:.1f}%</span>'
         f'<div class="track"><div class="fill" style="width:{m["deliveries"]/market_max*100:.1f}%"></div></div></div>'
         for m in market_display) if market_display else '<p class="mock-empty">Aucune livraison enregistrée pour ce mois.</p>'
     focus=next((m for m in markets if m['code']=='LEBANON'),markets[0] if markets else None)
-    focus_flag=FLAGS.get(focus['code'],'🌍') if focus else '🌍'
+    focus_flag=country_flag(focus['code'],market_name(focus)) if focus else ui_icon('globe',23)
     focus_name=esc(market_name(focus)) if focus else 'Marchés'
     focus_count=f'{focus["deliveries"]:,}' if focus else '0'
     focus_share=f'{focus["deliveries"]/market_total*100:.1f}%' if focus and market_total else '0%'
@@ -145,26 +146,26 @@ def render_dashboard(pid,page_fn,user):
         items=''.join(f'<div><span>{esc(n)} · {st} mois consécutifs négatifs</span><strong>MAD {fmt(v)}</strong></div>' for n,st,v in alerts)
         alerts_html=f'<details class="mock-alerts"><summary>⚠ {len(alerts)} alertes de payout négatif · Cliquez pour afficher les détails</summary><div class="alert-lines">{items}</div></details>'
     kpis=[
-        ('purple','⬡','Produits actifs',f'{active_products:,}','Offres configurées','⬡'),
-        ('blue','🚚','Livraisons total',f'{total_orders:,}','Toutes les commandes','🚚'),
-        ('green','✓','Commissions générées',f'{gross:,.0f} MAD','Base + upsells','✓'),
-        ('orange','▱','Upsells payés',f'{paid_upsells:,}',f'{afups["pending"]:,} Afrique en attente','↗'),
-        ('red','◇','Remises à valider',f'{pending_remises:,}','Décisions en attente','◇'),
+        ('purple','package','Produits actifs',f'{active_products:,}','Offres configurées','layers'),
+        ('blue','truck','Livraisons total',f'{total_orders:,}','Toutes les commandes','truck'),
+        ('green','check-circle','Commissions générées',f'{gross:,.0f} MAD','Base + upsells','trending-up'),
+        ('orange','trending-up','Upsells payés',f'{paid_upsells:,}',f'{afups["pending"]:,} Afrique en attente','trending-up'),
+        ('red','receipt','Remises à valider',f'{pending_remises:,}','Décisions en attente','receipt'),
     ]
-    kpi_html=''.join(f'''<div class="mock-kpi {kind}"><div class="mock-kpi-top"><span class="mock-kpi-icon">{icon}</span>
-        <span>{esc(label)}</span></div><div class="mock-kpi-bottom"><strong>{esc(value)}</strong>
-        <small class="note">{esc(note)}</small></div><div class="mock-kpi-deco">{deco}</div></div>'''
+    kpi_html=''.join(f'''<div class="mock-kpi {kind}"><div class="mock-kpi-top"><span class="mock-kpi-icon">{ui_icon(icon,21)}</span>
+        <span class="mock-kpi-label">{esc(label)}</span></div><div class="mock-kpi-bottom"><strong>{esc(value)}</strong>
+        <small class="note">{esc(note)}</small></div><div class="mock-kpi-deco">{ui_icon(deco,76)}</div></div>'''
         for kind,icon,label,value,note,deco in kpis)
     actions=[
-        ('⇧','Importer des données',f'/imports/{pid}'),
-        ('⟳','Synchroniser les prix',f'/products/{pid}'),
-        ('▦','Gérer les produits',f'/products/{pid}'),
-        ('◎','Review Center',f'/review/{pid}'),
-        ('◇','Valider les remises',f'/remises/{pid}'),
-        ('♙','Gérer les media buyers',f'/buyers/{pid}'),
-        ('▥','Rapports & Export',f'/export/{pid}')
+        ('upload','Importer des données',f'/imports/{pid}'),
+        ('refresh','Synchroniser les prix',f'/products/{pid}'),
+        ('package','Gérer les produits',f'/products/{pid}'),
+        ('target','Review Center',f'/review/{pid}'),
+        ('receipt','Valider les remises',f'/remises/{pid}'),
+        ('users','Gérer les media buyers',f'/buyers/{pid}'),
+        ('file-text','Rapports & Export',f'/export/{pid}')
     ]
-    action_html=''.join(f'<a class="mock-action" href="{href}"><span class="ico">{icon}</span>{esc(label)}</a>' for icon,label,href in actions)
+    action_html=''.join(f'<a class="mock-action" href="{href}"><span class="ico">{ui_icon(icon,18)}</span>{esc(label)}</a>' for icon,label,href in actions)
     body=f'''<div class="mock-dashboard">
       {alerts_html}
       <div class="mock-kpis">{kpi_html}</div>
@@ -176,17 +177,17 @@ def render_dashboard(pid,page_fn,user):
             {chart}<p class="mock-chart-note">{esc(chart_note)} · Taux de confirmation non disponible.</p></section>
       </div>
       <div class="mock-grid secondary">
-        <section class="mock-panel"><div class="mock-panel-head"><h2>♧ Media Buyers – Top Performance</h2>
+        <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('users',17)} Media Buyers – Top Performance</h2>
             <a href="/buyers/{pid}">Voir tout →</a></div>
             <div class="table-wrap"><table class="mock-buyers-table"><thead><tr><th>Media Buyer</th>
             <th class="num">Livraisons</th><th class="num">Commission MAD</th><th class="num">Net profit MAD</th>
             <th class="num">Payout MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
-        <section class="mock-panel"><div class="mock-panel-head"><h2>◉ Répartition des commissions</h2></div>
+        <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('chart',17)} Répartition des commissions</h2></div>
             <div class="mock-donut-area"><div class="mock-donut" style="background:{gradient}">
               <div class="mock-donut-center"><strong>{grand:,.0f} MAD</strong><small>Total généré</small></div></div>
               <div class="mock-donut-legend">{''.join(legend) if legend else '<p class="mock-empty">Aucune commission</p>'}</div></div></section>
       </div>
-      <section class="mock-panel"><div class="mock-panel-head"><h2>⚡ Actions rapides</h2></div>
+      <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('sparkles',17)} Actions rapides</h2></div>
           <div class="mock-actions">{action_html}</div></section>
     </div>'''
     return page_fn('Dashboard',body,p)
