@@ -27,7 +27,8 @@ class PrismUITests(unittest.TestCase):
         self.assertIn('Switch to light mode',html)
         self.assertIn('data-nav-link',html)
         self.assertIn('Prism UI',html)
-        self.assertIn('Remises Review',html)
+        self.assertIn('Remises (Déductions)',html)
+        self.assertIn("localStorage.getItem(key)||'light'",html)
         self.assertIn('Review Center',html)
 
     def test_dashboard_uses_live_market_counts_not_demo_values(self):
