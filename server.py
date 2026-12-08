@@ -832,7 +832,52 @@ def users_page(pid,error='',notice=''):
     return page('Users & Roles',body,p)
 
 def login(error=''):
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102e57"><title>YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script></head><body><div class="loginwrap"><div class="login-visual">{logo()}<div><span class="eyebrow light">Private commission intelligence</span><h1>Turn monthly exports into clear, auditable payouts.</h1><p>Performance, spend, upsells, bonuses and final commission — in one workspace.</p></div></div><div class="login"><div class="mobile-logo">{logo('compact')}</div><button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button><span class="eyebrow">Secure access</span><h1>Welcome back</h1><p class="muted">Sign in to YOUSSEF.COM.</p>{f'<div class="notice">{esc(error)}</div>' if error else ''}<form method="post" autocomplete="on"><div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" value="{esc(ADMIN_EMAIL)}"></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password"></div><button class="btn" style="width:100%">Sign in</button></form></div></div>{PRISM_JS}{MOCKUP_JS}</body></html>'''.encode()
+    # Login shares the approved purple/light visual language and animated globe.
+    globe='''<div class="mock-globe-wrap">
+        <canvas class="mockup-globe" width="480" height="480" role="img"
+            aria-label="Globe animé illustrant les marchés internationaux"></canvas>
+        <div class="mock-globe-callout"><span class="flag">🌍</span><div>
+            <strong>Multi-market</strong><small>Commissions & livraisons</small>
+            <small>Une seule plateforme</small></div></div></div>'''
+    return f'''<!doctype html><html lang="fr"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#faf8ff"><title>Connexion · YOUSSEF.COM</title>
+    <style>{APP_CSS}</style>
+    <script>(function(){{const key='youssef-theme';let theme='light';
+    try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}
+    document.documentElement.dataset.theme=theme;
+    window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';
+    document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}
+    document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');
+    document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script>
+    </head><body class="page-login">
+    <div class="loginwrap">
+      <div class="login-visual">{logo()}
+        <div><span class="eyebrow">Commission intelligence · YOUSSEF.COM</span>
+          <h1>Pilotez vos commissions avec précision.</h1>
+          <p>Livraisons, media buyers, produits, upsells et paiements réunis dans un espace intelligent.</p>
+          {globe}
+          <div class="login-benefits"><span>✓ Données centralisées</span><span>✓ Multi-marchés</span><span>✓ Calculs transparents</span></div>
+        </div>
+      </div>
+      <div class="login">
+        <div class="mobile-logo">{logo('compact')}</div>
+        <button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode">
+            <span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button>
+        <span class="eyebrow" style="margin-top:27px">Accès sécurisé · Espace privé</span>
+        <h1>Bienvenue 👋</h1>
+        <p class="muted">Connectez-vous à votre espace YOUSSEF.COM.</p>
+        {f'<div class="notice" role="alert">{esc(error)}</div>' if error else ''}
+        <form method="post" autocomplete="on">
+            <div class="field"><label for="email">Adresse e-mail</label>
+                <input id="email" name="email" type="email" autocomplete="username" placeholder="vous@entreprise.com" required></div>
+            <div class="field"><label for="password">Mot de passe</label>
+                <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Votre mot de passe" required></div>
+            <button class="btn" type="submit">Se connecter →</button>
+        </form>
+        <p class="login-foot">🔒 Accès réservé aux utilisateurs autorisés.</p>
+      </div>
+    </div>{PRISM_JS}{MOCKUP_JS}</body></html>'''.encode()
 
 class H(BaseHTTPRequestHandler):
     def out(self,data,status=200,ctype='text/html; charset=utf-8',headers=None):
