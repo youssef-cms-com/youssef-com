@@ -10,6 +10,16 @@ from collections import defaultdict
 from datetime import datetime
 from app import *
 
+def period(pid):
+    """Read the requested period without importing server (avoids circular import)."""
+    c=db()
+    try:
+        row=c.execute('select * from periods where id=?',(pid,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        c.close()
+
+
 FLAGS={'MAROC':'🇲🇦','RDC':'🇨🇩','LEBANON':'🇱🇧','CAMEROUN':'🇨🇲','GABON':'🇬🇦','CONGO':'🇨🇬','MALI':'🇲🇱',
        'GUINEE':'🇬🇳','TOGO':'🇹🇬','BENIN':'🇧🇯','TCHAD':'🇹🇩','BURKINA_FASO':'🇧🇫','TUNISIA':'🇹🇳','UAE':'🇦🇪','ITALY':'🇮🇹'}
 COLORS=['#7a2bf4','#16a5ec','#10c77c','#ffb42a','#a8b0d7','#f46d99','#7053d4']
