@@ -15,8 +15,13 @@ class MockupV11Tests(unittest.TestCase):
         self.assertIn('requestAnimationFrame',server.MOCKUP_JS)
         self.assertIn('const WORLD=',server.MOCKUP_JS)
         self.assertIn('mockup-globe',server.MOCKUP_JS)
+        class MarketDB:
+            def execute(self,*args):return self
+            def fetchall(self):return [{'code':'MAROC','name':'Morocco'}]
+            def close(self):pass
         with patch.object(server,'request_user',return_value={'name':'Test User','role':'ADMIN'}), \
-             patch.object(server,'period_list',return_value=[{'id':3,'label':'2026-11'}]):
+             patch.object(server,'period_list',return_value=[{'id':3,'label':'2026-11'}]), \
+             patch.object(server,'db',return_value=MarketDB()):
             html=server.page('Dashboard','<p>Test content</p>',{'id':3,'label':'2026-11','status':'OPEN'}).decode()
         self.assertIn('Bonjour Test',html)
         self.assertIn('Synchroniser',html)
