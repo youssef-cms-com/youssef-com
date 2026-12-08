@@ -13,6 +13,8 @@ from app import *
 FLAGS={'MAROC':'🇲🇦','RDC':'🇨🇩','LEBANON':'🇱🇧','CAMEROUN':'🇨🇲','GABON':'🇬🇦','CONGO':'🇨🇬','MALI':'🇲🇱',
        'GUINEE':'🇬🇳','TOGO':'🇹🇬','BENIN':'🇧🇯','TCHAD':'🇹🇩','BURKINA_FASO':'🇧🇫','TUNISIA':'🇹🇳','UAE':'🇦🇪','ITALY':'🇮🇹'}
 COLORS=['#7a2bf4','#16a5ec','#10c77c','#ffb42a','#a8b0d7','#f46d99','#7053d4']
+FR_NAMES={'MAROC':'Maroc','LEBANON':'Liban','CAMEROUN':'Cameroun','GUINEE':'Guinée','TUNISIA':'Tunisie','UAE':'Émirats arabes unis'}
+def market_name(m):return FR_NAMES.get(m.get('code'),m['market'])
 
 def fmt(v):
     return f'{float(v or 0):,.2f}'
@@ -68,13 +70,13 @@ def render_dashboard(pid,page_fn,user):
                                       gross_mad=sum(m['gross_mad'] for m in markets[4:]))]
     market_rows=''.join(
         f'<div class="mock-market-row" data-market="{esc(m["code"])}" id="market-{esc(m["code"])}">'
-        f'<span class="flag">{FLAGS.get(m["code"],"🌍")}</span><span class="name">{esc(m["market"])}</span>'
+        f'<span class="flag">{FLAGS.get(m["code"],"🌍")}</span><span class="name">{esc(market_name(m))}</span>'
         f'<span class="count">{m["deliveries"]:,}</span><span class="pct">{(m["deliveries"]/market_total*100) if market_total else 0:.1f}%</span>'
         f'<div class="track"><div class="fill" style="width:{m["deliveries"]/market_max*100:.1f}%"></div></div></div>'
         for m in market_display) if market_display else '<p class="mock-empty">Aucune livraison enregistrée pour ce mois.</p>'
     focus=next((m for m in markets if m['code']=='LEBANON'),markets[0] if markets else None)
     focus_flag=FLAGS.get(focus['code'],'🌍') if focus else '🌍'
-    focus_name=esc(focus['market']) if focus else 'Marchés'
+    focus_name=esc(market_name(focus)) if focus else 'Marchés'
     focus_count=f'{focus["deliveries"]:,}' if focus else '0'
     focus_share=f'{focus["deliveries"]/market_total*100:.1f}%' if focus and market_total else '0%'
     globe=f'''<div class="mock-globe-wrap">
