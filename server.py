@@ -150,10 +150,21 @@ def nav(pid=None):
         if role=='ADMIN':links.append(('Utilisateurs & Rôles',f'/users/{pid}','♧'))
         extras='<div class="nav-sep"></div><a href="/new"><span>＋</span>Nouveau mois</a>'
     nav_parts=[]
+    counts={}
+    if role!='MEDIA_BUYER_VIEWER':
+        try:
+            ub,uc,mp=review(pid)
+            counts['Review Center']=sum(int(x['cnt']) for group in (ub,uc,mp) for x in group)
+            c=db()
+            try:counts['Remises (Déductions)']=c.execute("select count(*) from remise_reviews where period_id=? and decision='PENDING'",(pid,)).fetchone()[0]
+            finally:c.close()
+        except Exception:
+            counts={}
     for i,(title,url,icon) in enumerate(links):
         if i==0:nav_parts.append('<div class="nav-heading">Menu principal</div>')
         if role!='MEDIA_BUYER_VIEWER' and title=='Utilisateurs & Rôles':nav_parts.append('<div class="nav-heading">Administration</div>')
-        nav_parts.append(f'<a href="{url}" data-nav-link><span>{icon}</span>{esc(title)}</a>')
+        badge=(f'<b class="nav-count {"red" if title.startswith("Remises") else "purple"}">{counts[title]:,}</b>' if counts.get(title,0)>0 else '')
+        nav_parts.append(f'<a href="{url}" data-nav-link><span>{icon}</span>{esc(title)}{badge}</a>')
     return f'''<aside class="sidebar">{logo()}<nav>{''.join(nav_parts)}{extras}<a href="/logout"><span>↗</span>Logout</a></nav><div class="sidebar-foot"><b>{esc(u.get('name') or 'Private workspace')}</b><span>Media Buyer Commission Platform</span><span class="production-chip">● Production · v11</span></div></aside>'''
 
 def page(title,body,p=None):
