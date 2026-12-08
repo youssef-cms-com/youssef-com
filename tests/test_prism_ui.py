@@ -1,53 +1,76 @@
-"""UI-only regression checks: theme, sidebar, dashboard data and links."""
+"""Regression checks for the original mockup reconstruction and production data integrity."""
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+import app
 import server
+import mockup_dashboard as md
 
-class FakeCursor:
-    def fetchall(self):
-        return [{'market':'Lebanon','code':'LEBANON','deliveries':10},
-                {'market':'Maroc','code':'MAROC','deliveries':5}]
-class FakeDB:
-    def execute(self,*args,**kwargs):
-        return FakeCursor()
-    def close(self):
-        pass
-
-class PrismUITests(unittest.TestCase):
-    def test_theme_styles_and_persistent_toggle(self):
-        self.assertIn('Prism UI',server.APP_CSS)
+class MockupV11Tests(unittest.TestCase):
+    def test_theme_globe_and_login(self):
+        self.assertIn('v11: faithful reconstruction',server.APP_CSS)
         self.assertIn('html[data-theme="dark"]',server.APP_CSS)
-        self.assertIn('html[data-theme="dark"] .sidebar',server.APP_CSS)
-        self.assertIn('data-nav-link',server.PRISM_JS)
+        self.assertIn('requestAnimationFrame',server.MOCKUP_JS)
+        self.assertIn('const WORLD=',server.MOCKUP_JS)
+        self.assertIn('mockup-globe',server.MOCKUP_JS)
         with patch.object(server,'request_user',return_value={'name':'Test User','role':'ADMIN'}), \
              patch.object(server,'period_list',return_value=[{'id':3,'label':'2026-11'}]):
             html=server.page('Dashboard','<p>Test content</p>',{'id':3,'label':'2026-11','status':'OPEN'}).decode()
+        self.assertIn('Bonjour Test',html)
+        self.assertIn('Synchroniser',html)
+        self.assertIn('Tous les marchés',html)
         self.assertIn('toggleYoussefTheme()',html)
         self.assertIn("localStorage.setItem(key,t)",html)
-        self.assertIn('Switch to light mode',html)
-        self.assertIn('data-nav-link',html)
-        self.assertIn('Prism UI',html)
-        self.assertIn('Remises (Déductions)',html)
         self.assertIn("localStorage.getItem(key)||'light'",html)
-        self.assertIn('Review Center',html)
+        self.assertIn('page-dashboard',html)
+        self.assertIn('data-nav-link',html)
+        login=server.login().decode()
+        self.assertIn('page-login',login)
+        self.assertIn('mockup-globe',login)
+        self.assertIn('Se connecter',login)
+        self.assertIn('Dark mode',login)
+        self.assertIn('name="password"',login)
+        self.assertNotIn('value="admin@youssef.com"',login)
 
-    def test_dashboard_uses_live_market_counts_not_demo_values(self):
-        with patch.object(server,'period',return_value={'id':3,'label':'2026-11','status':'OPEN'}), \
-             patch.object(server,'period_summary',return_value=[]), \
-             patch.object(server,'review',return_value=([],[],[])), \
-             patch.object(server,'african_upsell_stats',return_value={'pending':0}), \
-             patch.object(server,'db',return_value=FakeDB()), \
-             patch.object(server,'request_user',return_value={'name':'Test User','role':'ADMIN'}), \
-             patch.object(server,'page',side_effect=lambda title,body,p:body):
-            html=server.dashboard(3)
-        self.assertIn('Bonjour Test',html)
-        self.assertIn('Performance par marché',html)
-        self.assertIn('15',html)
-        self.assertIn('66.7%',html)
-        self.assertIn('33.3%',html)
-        for link in ['/imports/3','/products/3','/review/3','/remises/3','/buyers/3','/export/3']:
-            self.assertIn(link,html)
-        self.assertIn('Final Payout',html)
+    def test_dashboard_live_data_and_mockup_sections(self):
+        old_db=app.DB
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                app.DB=Path(td)/'test.db'
+                app.init_db(reset=True)
+                c=app.db()
+                c.execute("insert into periods(id,label,year,month) values(3,'2026-11',2026,11)")
+                c.execute("insert into settings(period_id) values(3)")
+                ids={x['code']:x['id'] for x in c.execute('select id,code from markets')}
+                c.execute("insert into products(name,name_norm,market_id) values('Test','test',?)",(ids['LEBANON'],))
+                c.execute("insert into product_offers(product_id,price,commission) values(1,30,10)")
+                for i in range(10):
+                    c.execute("insert into deliveries(period_id,market_id,delivery_date,base_commission_usd,status) values(3,?,'2026-11-05',10,'OK')",(ids['LEBANON'],))
+                for i in range(5):
+                    c.execute("insert into deliveries(period_id,market_id,delivery_date,base_commission_mad,status) values(3,?,'2026-11-10',50,'OK')",(ids['MAROC'],))
+                c.commit();c.close()
+                with patch.object(md,'period_summary',return_value=[]), \
+                     patch.object(md,'african_upsell_stats',return_value={'pending':0}):
+                    html=md.render_dashboard(3,lambda title,body,p:body,{'name':'Test User'})
+                self.assertIn('Performance par marché',html)
+                self.assertIn('Évolution des livraisons',html)
+                self.assertIn('Media Buyers – Top Performance',html)
+                self.assertIn('Répartition des commissions',html)
+                self.assertIn('Actions rapides',html)
+                self.assertIn('mockup-globe',html)
+                self.assertIn('66.7%',html)
+                self.assertIn('33.3%',html)
+                self.assertIn('15',html)
+                self.assertIn('Commissions générées',html)
+                self.assertIn('Taux de confirmation non disponible',html)
+                for link in ['/imports/3','/products/3','/review/3','/remises/3','/buyers/3','/export/3']:
+                    self.assertIn(link,html)
+                self.assertNotIn('6,842',html)
+                self.assertNotIn('70.8%',html)
+            finally:
+                app.DB=old_db
 
 if __name__=='__main__':
     unittest.main()
