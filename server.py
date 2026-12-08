@@ -8,6 +8,7 @@ from urllib.parse import urlparse,parse_qs
 from http.cookies import SimpleCookie
 from pathlib import Path
 from app import *
+from prism_theme import PRISM_CSS, PRISM_JS
 
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','5000'))
 ADMIN_EMAIL=os.getenv('ADMIN_EMAIL','admin@youssef.com').lower(); ADMIN_PASSWORD=os.getenv('ADMIN_PASSWORD',''); SESS={}
@@ -89,6 +90,7 @@ html[data-theme="dark"] .shell{background:linear-gradient(90deg,var(--nav2) 0 24
 .login .theme-toggle{margin-bottom:15px}.theme-toggle .theme-icon{font-size:15px}@media(max-width:680px){.theme-toggle .theme-label{display:none}}
 
 '''
+APP_CSS += PRISM_CSS
 
 def hp(p,s=None):
  s=s or secrets.token_hex(16);return s+'$'+hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),200000).hex()
@@ -126,10 +128,16 @@ def nav(pid=None):
         links=[('My Dashboard',f'/buyer/{pid}/{bid}','◎'),('Months',f'/my-periods/{pid}','▦')]
         extras=''
     else:
-        links=[('Dashboard',f'/dashboard/{pid}','⌂'),('Months',f'/periods/{pid}','▦'),('Media Buyers',f'/buyers/{pid}','◎'),('Import Center',f'/imports/{pid}','⇧'),('USDT & Adjustments',f'/adjustments/{pid}','₮'),('Products',f'/products/{pid}','◇'),('Commission History',f'/commission-rules/{pid}','◷'),('African Upsells',f'/african-upsells/{pid}','✓'),('Remises Review',f'/remises/{pid}','%'),('Credit History',f'/credits/{pid}','◈'),('City Mapping',f'/cities/{pid}','⌖'),('Review Center',f'/review/{pid}','!'),('Rates & Rules',f'/settings/{pid}','⚙'),('Export Excel',f'/export/{pid}','↓')]
-        if role=='ADMIN': links.append(('Users & Roles',f'/users/{pid}','♙'))
+        links=[('Dashboard',f'/dashboard/{pid}','⌂'),('Mois',f'/periods/{pid}','▦'),('Media Buyers',f'/buyers/{pid}','◎'),('Imports & Données',f'/imports/{pid}','⇧'),('USDT & Ajustements',f'/adjustments/{pid}','₮'),('Produits & Offres',f'/products/{pid}','◇'),('Historique commissions',f'/commission-rules/{pid}','◷'),('Upsells Afrique',f'/african-upsells/{pid}','✓'),('Remises (Déductions)',f'/remises/{pid}','%'),('Historique crédits',f'/credits/{pid}','◈'),('Mapping villes',f'/cities/{pid}','⌖'),('Review Center',f'/review/{pid}','!'),('Marchés & Taux',f'/settings/{pid}','⚙'),('Rapports & Exports',f'/export/{pid}','↓')]
+        if role=='ADMIN': links.append(('Utilisateurs & Rôles',f'/users/{pid}','♙'))
         extras='<div class="nav-sep"></div><a href="/new"><span>＋</span>New Month</a>'
-    return f'''<aside class="sidebar">{logo()}<nav>{''.join(f'<a href="{url}"><span>{icon}</span>{title}</a>' for title,url,icon in links)}{extras}<a href="/logout"><span>↗</span>Logout</a></nav><div class="sidebar-foot"><b>{esc(u.get('name') or 'Private workspace')}</b><span>{esc(role_label(role))} · YOUSSEF.COM v9.4</span></div></aside>'''
+    nav_parts=[]
+    for i,(title,url,icon) in enumerate(links):
+        if i==0:nav_parts.append('<div class="nav-heading">Menu principal</div>')
+        if role!='MEDIA_BUYER_VIEWER' and i==3:nav_parts.append('<div class="nav-heading">Operations</div>')
+        if role!='MEDIA_BUYER_VIEWER' and i==9:nav_parts.append('<div class="nav-heading">Finance & administration</div>')
+        nav_parts.append(f'<a href="{url}" data-nav-link><span>{icon}</span>{esc(title)}</a>')
+    return f'''<aside class="sidebar">{logo()}<nav>{''.join(nav_parts)}{extras}<a href="/logout"><span>↗</span>Logout</a></nav><div class="sidebar-foot"><b>{esc(u.get('name') or 'Private workspace')}</b><span>{esc(role_label(role))} · YOUSSEF.COM</span><span class="production-chip">● Production</span></div></aside>'''
 
 def page(title,body,p=None):
     pid=p['id'] if p else None;u=request_user();role=u.get('role','')
@@ -144,7 +152,7 @@ def page(title,body,p=None):
     initials=''.join(x[0] for x in (u.get('name') or 'User').split()[:2]).upper() or 'U'
     role_html=f'<span class="role-chip {"admin" if role=="ADMIN" else "manager" if role=="MANAGER" else "viewer"}">{esc(role_label(role))}</span>' if role else ''
     topbar=f'''<header class="appbar"><div><span class="eyebrow">Commission & performance hub</span><strong>{esc(p['label']) if p else 'YOUSSEF.COM'}</strong></div><div class="appbar-actions">{selector}{role_html}<button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button><span class="live-dot">● Live calculations</span><span class="admin-chip">{esc(initials)}</span></div></header>''' if pid else ''
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102e57"><title>{esc(title)} · YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light')}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script></head><body><div class="shell">{nav(pid)}<div class="workspace">{topbar}<main class="content">{body}</main></div></div></body></html>'''.encode()
+    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102e57"><title>{esc(title)} · YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script></head><body><div class="shell">{nav(pid)}<div class="workspace">{topbar}<main class="content">{body}</main></div></div>{PRISM_JS}</body></html>'''.encode()
 
 def bar_chart(items,value_key,label_key='market',currency=False):
     vals=[max(0,float(x.get(value_key,0) or 0)) for x in items]; mx=max(vals+[1])
@@ -177,10 +185,42 @@ def dashboard(pid):
     top_chart=bar_chart([{'market':x['buyer']['name'],'net_profit':x['net_profit']} for x in top],'net_profit',currency=True)
     ups_rank=sorted(active,key=lambda x:x['upsell'],reverse=True)[:6]
     ups_chart=bar_chart([{'market':x['buyer']['name'],'upsell':x['upsell']} for x in ups_rank],'upsell',currency=True)
-    body=f'''<section class="hero"><div><span class="eyebrow">Executive overview</span><h1>Commission Dashboard</h1><p>Clear monthly view of delivery performance, commission, spend, upsells and payouts.</p></div><div class="hero-badge"><span>Period</span><strong>{esc(p['label'])}</strong><small>{esc(p['status'])}</small></div></section>
+    # Display actual delivery counts from the selected period; no demo KPIs.
+    c=db()
+    try:
+        markets=c.execute("""select m.name market,m.code code,count(*) deliveries
+            from deliveries d join markets m on m.id=d.market_id
+            where d.period_id=? group by m.id,m.name,m.code
+            order by deliveries desc,m.name""",(pid,)).fetchall()
+    finally:c.close()
+    market_total=sum(int(x['deliveries']) for x in markets)
+    market_max=max([int(x['deliveries']) for x in markets]+[1])
+    market_icons={'MAROC':'🇲🇦','MOROCCO':'🇲🇦','LEBANON':'🇱🇧','LIBAN':'🇱🇧','RDC':'🇨🇩','UAE':'🇦🇪',
+                  'GABON':'🇬🇦','CAMEROON':'🇨🇲','CONGO':'🇨🇬','MALI':'🇲🇱','BURKINA':'🇧🇫','BENIN':'🇧🇯',
+                  'TOGO':'🇹🇬','TUNISIA':'🇹🇳','ITALY':'🇮🇹'}
+    market_html=''.join(
+        f'<div class="dash-market-row"><strong>{market_icons.get(str(m["code"]).upper(),"🌐")} {esc(m["market"])}</strong>'
+        f'<span class="market-count">{int(m["deliveries"]):,}</span>'
+        f'<div class="dash-market-track"><div class="dash-market-fill" style="width:{int(m["deliveries"])/market_max*100:.1f}%"></div></div>'
+        f'<span class="market-pct">{(int(m["deliveries"])/market_total*100) if market_total else 0:.1f}%</span></div>'
+        for m in markets[:9]) if markets else '<p class="dash-empty">No market deliveries recorded for this month yet.</p>'
+    quick_actions=''.join(
+        f'<a class="dash-action" href="{href}"><span class="dash-action-icon" aria-hidden="true">{icon}</span>{esc(label)}</a>'
+        for label,icon,href in [
+            ('Importer des données','⇧',f'/imports/{pid}'),
+            ('Produits & offres','◇',f'/products/{pid}'),
+            ('Review Center','◎',f'/review/{pid}'),
+            ('Valider les remises','%',f'/remises/{pid}'),
+            ('Media Buyers','♙',f'/buyers/{pid}'),
+            ('Exporter Excel','↓',f'/export/{pid}')
+        ])
+    first_name=(request_user().get('name') or 'Youssef').split()[0]
+    body=f'''<section class="hero"><div><span class="eyebrow">YOUSSEF.COM · Commission intelligence</span><div class="dash-welcome"><h1>Bonjour {esc(first_name)}</h1><span class="welcome-emoji" aria-hidden="true">👋</span></div><p>Vue globale des performances, livraisons et commissions · {esc(p['label'])}</p></div><div class="hero-badge"><span>Période active</span><strong>{esc(p['label'])}</strong><small>{esc(p['status'])}</small></div></section>
     {alert_html}<div class="kpis six"><div class="kpi blue"><span>Total Deliveries</span><strong>{td:,}</strong><small>All mapped markets</small></div><div class="kpi green"><span>Generated CMS</span><strong>MAD {money(gross)}</strong><small>Base commission + upsells</small></div><div class="kpi violet"><span>Total USDT Sent</span><strong>{money(usdt)} USDT</strong><small>Actual monthly transfers</small></div><div class="kpi teal"><span>Net Profit</span><strong>MAD {money(profit)}</strong><small>Commission − system spend</small></div><div class="kpi amber"><span>Paid Upsells</span><strong>MAD {money(ups)}</strong><small>{ups_orders:,} paid · {afups['pending']:,} Africa pending</small></div><div class="kpi coral"><span>Final Payout</span><strong>MAD {money(final)}</strong><small>After USDT, bonus, remise & credit</small></div></div>
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Marchés</span><h2>Performance par marché</h2></div><span class="soft-stats"><span>Livraisons enregistrées <b>{market_total:,}</b></span></span></div><div class="dash-markets">{market_html}</div><p class="dash-note">Répartition basée sur les commandes enregistrées dans le mois sélectionné.</p></div>
     <div class="analytics-grid"><div class="panel"><div class="panel-head"><div><span class="eyebrow">Performance</span><h2>Top media buyers by net profit</h2></div><a class="text-link" href="/buyers/{pid}">View team →</a></div>{top_chart}</div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Upsell intelligence</span><h2>Paid upsell commission by buyer</h2></div><a class="text-link" href="/african-upsells/{pid}">Review {afups['pending']} pending →</a></div>{ups_chart}</div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Team overview</span><h2>Media buyer profitability & payout</h2></div><div class="soft-stats"><span>Bonus <b>{money(bonus)} MAD</b></span><span>Alerts <b>{warn}</b></span></div></div><div class="table-wrap"><table><thead><tr><th>Media Buyer</th><th class="num">DLV</th><th class="num">Gross CMS MAD</th><th class="num">Upsell</th><th class="num">USDT Sent</th><th class="num">Net Profit MAD</th><th class="num">Final Payout MAD</th></tr></thead><tbody>{rows}</tbody></table></div></div>'''
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Team overview</span><h2>Media buyer profitability & payout</h2></div><div class="soft-stats"><span>Bonus <b>{money(bonus)} MAD</b></span><span>Alerts <b>{warn}</b></span></div></div><div class="table-wrap"><table><thead><tr><th>Media Buyer</th><th class="num">DLV</th><th class="num">Gross CMS MAD</th><th class="num">Upsell</th><th class="num">USDT Sent</th><th class="num">Net Profit MAD</th><th class="num">Final Payout MAD</th></tr></thead><tbody>{rows}</tbody></table></div></div>
+    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Accès direct</span><h2>Actions rapides</h2></div></div><div class="dash-actions">{quick_actions}</div></div>'''
     return page('Dashboard',body,p)
 
 def buyers_page(pid):
@@ -760,7 +800,7 @@ def users_page(pid,error='',notice=''):
     return page('Users & Roles',body,p)
 
 def login(error=''):
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102e57"><title>YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light')}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script></head><body><div class="loginwrap"><div class="login-visual">{logo()}<div><span class="eyebrow light">Private commission intelligence</span><h1>Turn monthly exports into clear, auditable payouts.</h1><p>Performance, spend, upsells, bonuses and final commission — in one workspace.</p></div></div><div class="login"><div class="mobile-logo">{logo('compact')}</div><button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button><span class="eyebrow">Secure access</span><h1>Welcome back</h1><p class="muted">Sign in to YOUSSEF.COM.</p>{f'<div class="notice">{esc(error)}</div>' if error else ''}<form method="post" autocomplete="on"><div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" value="{esc(ADMIN_EMAIL)}"></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password"></div><button class="btn" style="width:100%">Sign in</button></form></div></div></body></html>'''.encode()
+    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#102e57"><title>YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script></head><body><div class="loginwrap"><div class="login-visual">{logo()}<div><span class="eyebrow light">Private commission intelligence</span><h1>Turn monthly exports into clear, auditable payouts.</h1><p>Performance, spend, upsells, bonuses and final commission — in one workspace.</p></div></div><div class="login"><div class="mobile-logo">{logo('compact')}</div><button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button><span class="eyebrow">Secure access</span><h1>Welcome back</h1><p class="muted">Sign in to YOUSSEF.COM.</p>{f'<div class="notice">{esc(error)}</div>' if error else ''}<form method="post" autocomplete="on"><div class="field"><label>Email</label><input name="email" type="email" autocomplete="username" value="{esc(ADMIN_EMAIL)}"></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password"></div><button class="btn" style="width:100%">Sign in</button></form></div></div>{PRISM_JS}</body></html>'''.encode()
 
 class H(BaseHTTPRequestHandler):
     def out(self,data,status=200,ctype='text/html; charset=utf-8',headers=None):
