@@ -202,6 +202,56 @@ html[data-theme="dark"] .page-login .login-benefits span{background:#33294b;colo
 @media(max-width:1050px){.shell{grid-template-columns:minmax(0,1fr)}.sidebar{width:auto;height:auto;position:relative;padding:13px}.sidebar nav{display:flex;flex-wrap:wrap;overflow:visible}.sidebar nav a{white-space:nowrap}.sidebar .nav-heading{display:none}.sidebar-foot{display:none}.appbar{padding:14px;min-height:70px;height:auto;flex-wrap:wrap}.appbar-actions{flex-wrap:wrap}.page-login .loginwrap{grid-template-columns:1fr}.page-login .login-visual{display:none}.page-login .mobile-logo{display:block}}
 @media(max-width:680px){.mock-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.mock-market-layout{grid-template-columns:1fr}.mock-globe-wrap{min-height:230px}.mock-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.mock-donut-area{flex-wrap:wrap}.mock-head-greeting{width:100%}.mock-head-greeting strong{font-size:22px}.mock-sync{padding:9px}.mock-panel{padding:13px}.mock-kpi{min-height:105px}.mock-kpi .mock-kpi-bottom strong{font-size:21px}.content{padding:12px}}
 @media(prefers-reduced-motion:reduce){.mock-chart-bar,.mock-action,.mock-market-row{transition:none}}
+
+/* v11.1 visual fidelity: crisp outline icon system, reliable flags, spacing and polish. */
+.ui-icon{display:inline-block;vertical-align:middle;flex:none;stroke:currentColor;overflow:visible}
+.sidebar nav a .nav-icon{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 20px}
+.sidebar nav a .nav-icon svg{width:17px;height:17px;stroke-width:1.9}
+.sidebar nav a{display:flex;align-items:center;letter-spacing:-.05px}
+.sidebar nav a.active .nav-icon svg{stroke-width:2.1}
+.sidebar nav a:hover .nav-icon{color:#6e2bdf}
+.sidebar nav a.active:hover .nav-icon{color:#fff}
+.mock-kpi .mock-kpi-icon{width:40px;height:40px;border-radius:14px}
+.mock-kpi .mock-kpi-icon .ui-icon{stroke-width:2.1}
+.mock-kpi .mock-kpi-top .mock-kpi-label{font-size:12px;line-height:1.3;letter-spacing:-.1px}
+.mock-kpi .mock-kpi-deco{right:-12px;bottom:-19px;transform:rotate(-16deg);opacity:.13;line-height:1}
+.mock-kpi .mock-kpi-deco .ui-icon{width:87px;height:87px;stroke-width:1.2}
+.mock-kpi.purple .mock-kpi-deco{color:#7b35ed}
+.mock-kpi.blue .mock-kpi-deco{color:#1395e5}
+.mock-kpi.green .mock-kpi-deco{color:#00aa68}
+.mock-kpi.orange .mock-kpi-deco{color:#db8615}
+.mock-kpi.red .mock-kpi-deco{color:#e83b70}
+.mock-market-row .flag{width:29px;height:23px;display:inline-flex;align-items:center;justify-content:center}
+.country-flag-img{display:block;width:27px;height:19px;object-fit:cover;border-radius:3px;border:1px solid rgba(34,36,70,.09);box-shadow:0 2px 5px rgba(20,25,54,.12)}
+.mock-globe-callout .flag{width:31px;height:25px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.mock-globe-callout .country-flag-img{width:30px;height:21px;border-radius:3px}
+.flag-fallback{color:#7b37e8}
+.mock-panel-head h2{display:flex;align-items:center;gap:8px}
+.mock-panel-head h2 .ui-icon{color:#7831e8;stroke-width:2}
+.mock-market-row{grid-template-columns:30px minmax(0,1fr) 62px 48px;column-gap:8px;min-height:33px}
+.mock-market-row .name{letter-spacing:-.1px}
+.mock-market-row .track{height:7px}
+.mock-globe-callout{gap:10px}
+.mock-action .ico{display:grid;place-items:center;width:31px;height:31px;border-radius:10px;background:rgba(119,45,238,.08)}
+.mock-action .ico .ui-icon{width:19px;height:19px;stroke-width:2}
+.mock-action:nth-child(1) .ico{background:rgba(255,255,255,.2)}
+.mock-sync{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.mock-sync .ui-icon{stroke-width:2.2}
+.mock-notifications .ui-icon{stroke-width:1.8}
+.mock-market-select .globe-icon{display:flex;align-items:center;justify-content:center;color:#7130e8}
+.mock-month small{display:flex;align-items:center;gap:5px}
+.theme-toggle{display:inline-flex;align-items:center;gap:6px}
+.theme-icon{display:inline-flex;align-items:center;justify-content:center}
+.theme-icon .sun-svg{display:none}
+html[data-theme="dark"] .theme-icon .moon-svg{display:none}
+html[data-theme="dark"] .theme-icon .sun-svg{display:inline-block}
+html[data-theme="dark"] .country-flag-img{border-color:rgba(255,255,255,.18);box-shadow:0 2px 6px rgba(0,0,0,.25)}
+html[data-theme="dark"] .mock-kpi .mock-kpi-icon .ui-icon{color:inherit}
+html[data-theme="dark"] .mock-action .ico{background:rgba(255,255,255,.08)}
+html[data-theme="dark"] .mock-action:nth-child(1) .ico{background:rgba(255,255,255,.2)}
+@media(max-width:1100px){.mock-kpi .mock-kpi-top .mock-kpi-label{font-size:11px}.mock-market-row{column-gap:5px}}
+@media(max-width:650px){.mock-kpi .mock-kpi-icon{width:36px;height:36px}.mock-kpi .mock-kpi-deco .ui-icon{width:64px;height:64px}.mock-globe-callout .country-flag-img{width:27px;height:19px}}
+
 '''
 MOCKUP_JS = r'''
 <script>
