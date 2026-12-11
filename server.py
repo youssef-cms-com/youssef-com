@@ -12,6 +12,7 @@ from prism_theme import PRISM_CSS, PRISM_JS
 from mockup_v11 import MOCKUP_CSS, MOCKUP_JS
 from mockup_dashboard import render_dashboard
 from ui_assets import ui_icon
+from import_undo import import_delete_preview, remove_active_import
 
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','5000'))
 ADMIN_EMAIL=os.getenv('ADMIN_EMAIL','admin@youssef.com').lower(); ADMIN_PASSWORD=os.getenv('ADMIN_PASSWORD',''); SESS={}
@@ -489,7 +490,22 @@ def review_page(pid,notice=''):
     return page('Review',body,p)
 
 def imports_page(pid):
-    p=period(pid);c=db();hist=c.execute('select * from imports where period_id=? order by id desc',(pid,)).fetchall();c.close();opts=''.join(f'<option value="{code}">{name}</option>' for code,name,_ in MARKETS);trs=''.join(f'<tr><td>{esc(r["created_at"])}</td><td>{esc(r["kind"])}</td><td>{esc(r["market_code"] or "—")}</td><td>{esc(r["filename"])}</td><td class="num">{r["rows_imported"]}</td><td class="num">{r["warnings"]}</td></tr>' for r in hist)
+    p=period(pid);c=db();hist=c.execute('select * from imports where period_id=? order by id desc',(pid,)).fetchall()
+    previews={r['id']:import_delete_preview(c,r) for r in hist} if can_operate() else {}
+    c.close();opts=''.join(f'<option value="{code}">{name}</option>' for code,name,_ in MARKETS)
+    def action(r):
+        preview=previews.get(r['id'])
+        if not can_operate():return '<span class="muted">Lecture seule</span>'
+        if not preview:return '<span class="muted" title="Import ancien ou non compatible : aucune suppression de données possible.">Historique</span>'
+        filename=esc(r['filename'])
+        return (f'<details class="import-delete-action"><summary class="btn secondary compact-btn" style="cursor:pointer;color:#b63848">Supprimer / remplacer</summary>'
+                f'<form method="post" action="/import-delete/{pid}/{r["id"]}" style="display:grid;gap:8px;min-width:240px;padding:12px 0">'
+                f'<small>Supprime les {preview["rows"]:,} lignes actives de cette source. Sauvegarde automatique avant suppression.</small>'
+                f'<small>Attention : commissions, remises et payouts peuvent changer. Réimportez ensuite le bon fichier.</small>'
+                f'<label>Confirmer avec le nom exact du fichier<input name="confirm_filename" required placeholder="{filename}" autocomplete="off"></label>'
+                f'<button type="submit" class="btn" style="background:#b63848;border-color:#b63848" onclick="return confirm(\'Supprimer les données actives de ce fichier et recalculer les résultats ?\')">Confirmer la suppression</button>'
+                f'</form></details>')
+    trs=''.join(f'<tr><td>{esc(r["created_at"])}</td><td>{esc(r["kind"])}</td><td>{esc(r["market_code"] or "—")}</td><td>{esc(r["filename"])}</td><td class="num">{r["rows_imported"]}</td><td class="num">{r["warnings"]}</td><td>{action(r)}</td></tr>' for r in hist)
 
     counts=month_reset_counts(pid)
     reset_panel=f"""<div class="panel" style="border:1px solid #e9b8a8;background:linear-gradient(125deg,#fffaf7,#fff)">
@@ -510,7 +526,7 @@ def imports_page(pid):
         <button class="btn" type="submit" style="background:#ac3535;border-color:#ac3535">Reset selected month</button>
       </form>
     </div>""" if is_admin() else ''
-    body=f'''<section class="hero"><div><span class="eyebrow">Automation</span><h1>Import Center</h1><p>Upload the monthly exports. Country filtering, buyer matching, product linking and calculations run automatically.</p></div></section><div class="grid2"><div class="panel upload-panel"><form method="post" enctype="multipart/form-data"><div class="field"><label>Import type</label><select name="kind" id="import-kind" onchange="document.getElementById('import-market').disabled=this.value==='products';document.getElementById('import-global-note').style.display=this.value==='products'?'block':'none'"><option value="deliveries_maroc">Morocco deliveries</option><option value="deliveries_global">Global deliveries</option><option value="spend">Country spend</option><option value="products">Products / commissions / prices</option></select></div><div class="field"><label>Country (spend only)</label><select name="market" id="import-market">{opts}</select><small id="import-global-note" style="display:none;color:#21866d;margin-top:8px">Global product import: market is read from each Excel row. No country selection required.</small></div><div class="field"><label>Excel file</label><input type="file" name="file" accept=".xlsx"></div><button class="btn">Import & recalculate</button></form></div><div class="panel info-card"><span class="eyebrow">Automatic workflow</span><h2>One upload → complete recalculation</h2><p>Global deliveries are filtered by city. Buyer aliases are matched. Products, commissions, original prices and upsells are linked by market. Bonuses and payout rules then recalculate automatically.</p></div></div><div class="panel"><h2>Import history</h2><div class="table-wrap"><table><tr><th>Time</th><th>Type</th><th>Market</th><th>File</th><th class="num">Rows</th><th class="num">Warnings</th></tr>{trs}</table></div></div>'''
+    body=f'''<section class="hero"><div><span class="eyebrow">Automation</span><h1>Import Center</h1><p>Upload the monthly exports. Country filtering, buyer matching, product linking and calculations run automatically.</p></div></section><div class="grid2"><div class="panel upload-panel"><form method="post" enctype="multipart/form-data"><div class="field"><label>Import type</label><select name="kind" id="import-kind" onchange="document.getElementById('import-market').disabled=this.value==='products';document.getElementById('import-global-note').style.display=this.value==='products'?'block':'none'"><option value="deliveries_maroc">Morocco deliveries</option><option value="deliveries_global">Global deliveries</option><option value="spend">Country spend</option><option value="products">Products / commissions / prices</option></select></div><div class="field"><label>Country (spend only)</label><select name="market" id="import-market">{opts}</select><small id="import-global-note" style="display:none;color:#21866d;margin-top:8px">Global product import: market is read from each Excel row. No country selection required.</small></div><div class="field"><label>Excel file</label><input type="file" name="file" accept=".xlsx"></div><button class="btn">Import & recalculate</button></form></div><div class="panel info-card"><span class="eyebrow">Automatic workflow</span><h2>One upload → complete recalculation</h2><p>Global deliveries are filtered by city. Buyer aliases are matched. Products, commissions, original prices and upsells are linked by market. Bonuses and payout rules then recalculate automatically.</p></div></div><div class="panel"><h2>Historique des imports</h2><p class="muted">Un fichier incorrect ? Supprimez le dernier import actif du type ou du marché concerné, puis importez le bon fichier. Les imports historiques restent visibles, mais ne sont pas supprimables individuellement.</p><div class="table-wrap"><table><tr><th>Time</th><th>Type</th><th>Market</th><th>File</th><th class="num">Rows</th><th class="num">Warnings</th><th>Actions</th></tr>{trs}</table></div></div>'''
     return page('Imports',body+reset_panel,p)
 
 def products_page(pid):
@@ -1205,6 +1221,17 @@ class H(BaseHTTPRequestHandler):
                 return self.out(settings_page(pid,'Settings not saved: '+str(e)),400)
         if path.startswith('/adjustments/'):
             pid=int(path.split('/')[-1]);save_adjustments(pid,self.form());return self.redirect(f'/adjustments/{pid}')
+        if path.startswith('/import-delete/'):
+            if not can_operate():return self.forbidden('Manager or Admin access required')
+            parts=path.strip('/').split('/')
+            if len(parts)!=3:return self.out(b'Invalid import action',400,'text/plain')
+            try:
+                pid=int(parts[1]);import_id=int(parts[2])
+                f=self.form()
+                result=remove_active_import(db,DB,pid,import_id,f.get('confirm_filename',''),request_user().get('id'))
+            except (ValueError,RuntimeError,OSError) as e:
+                return self.out(page('Suppression annulée',f'<div class="panel"><h2>Suppression annulée</h2><p>{esc(e)}</p><a class="btn secondary" href="/imports/{pid}">Retour aux imports</a></div>',period(pid)),400)
+            return self.out(page('Fichier supprimé',f'<section class="hero"><div><h1>Import supprimé</h1><p>{esc(result["filename"])} : {result["rows"]:,} lignes actives supprimées.</p></div></section><div class="panel"><p>Une sauvegarde de sécurité a été créée. Les autres mois, les produits et les commissions de référence sont conservés.</p><p>Vous pouvez maintenant importer le fichier corrigé. Les tableaux de bord seront recalculés automatiquement.</p><a class="btn" href="/imports/{pid}">Réimporter le fichier corrigé</a></div>',period(pid)))
         if path.startswith('/month-reset/'):
             if not is_admin():return self.forbidden('Admin access required')
             pid=int(path.split('/')[-1]);f=self.form()
