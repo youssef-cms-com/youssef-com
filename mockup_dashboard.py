@@ -125,8 +125,9 @@ def render_dashboard(pid,page_fn,user):
         <td><a class="buyer-link" href="/buyer/{pid}/{x["buyer"]["id"]}"><span class="avatar">{esc("".join(w[0] for w in x["buyer"]["name"].split()[:2]).upper())}</span><strong>{esc(x["buyer"]["name"])}</strong></a></td>
         <td class="num">{x["deliveries"]:,}</td><td class="num">{fmt(x["gross"])}</td>
         <td class="num {"positive" if x["net_profit"]>=0 else "negative"}">{fmt(x["net_profit"])}</td>
+        <td class="num {"positive" if x["month_final"]>=0 else "negative"}">{fmt(x["month_final"])}</td>
         <td class="num {"positive" if x["final"]>=0 else "negative"}">{fmt(x["final"])}</td></tr>''' for x in ranked)
-    if not buyer_rows:buyer_rows='<tr><td colspan="5" class="mock-empty">Aucun media buyer actif pour ce mois.</td></tr>'
+    if not buyer_rows:buyer_rows='<tr><td colspan="6" class="mock-empty">Aucun media buyer actif pour ce mois.</td></tr>'
     market_comm=sorted([m for m in markets if m['gross_mad']>0],key=lambda x:x['gross_mad'],reverse=True)
     grand=sum(m['gross_mad'] for m in market_comm)
     comm_top=market_comm[:4]
@@ -181,7 +182,7 @@ def render_dashboard(pid,page_fn,user):
             <a href="/buyers/{pid}">Voir tout →</a></div>
             <div class="table-wrap"><table class="mock-buyers-table"><thead><tr><th>Media Buyer</th>
             <th class="num">Livraisons</th><th class="num">Commission MAD</th><th class="num">Net profit MAD</th>
-            <th class="num">Payout MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
+            <th class="num">Payout mois MAD</th><th class="num">Payout cumulé MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
         <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('chart',17)} Répartition des commissions</h2></div>
             <div class="mock-donut-area"><div class="mock-donut" style="background:{gradient}">
               <div class="mock-donut-center"><strong>{grand:,.0f} MAD</strong><small>Total généré</small></div></div>

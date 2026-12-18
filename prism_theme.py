@@ -108,6 +108,11 @@ html[data-theme="dark"] .decision.approved{background:#174333;color:#9ff0c1}
 @media(max-width:1050px){.shell{grid-template-columns:minmax(0,1fr)}.sidebar{position:relative;top:auto;height:auto;width:auto;padding:16px}.sidebar .logo{margin-bottom:8px}.sidebar nav{display:flex;flex-wrap:wrap;gap:2px}.sidebar nav a{white-space:nowrap}.sidebar .nav-heading{display:none}.sidebar-foot{display:none}.appbar{padding:0 17px}.content{padding:23px 18px 45px}}
 @media(max-width:700px){.appbar{height:auto;min-height:70px;gap:8px;flex-wrap:wrap;padding:13px 14px}.appbar-actions{flex-wrap:wrap}.live-dot,.role-chip{display:none}.kpis.six{grid-template-columns:1fr}.dash-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.dash-market-row{grid-template-columns:minmax(75px,1fr) 60px minmax(65px,1.2fr) 43px;gap:6px}.hero-badge{display:none}.content{padding:18px 12px 35px}.panel{padding:17px}}
 @media(prefers-reduced-motion:reduce){.dash-action{transition:none}}
+.payout-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 4px}.payout-pair>div+div{border-left:1px solid #f3cfdc;padding-left:12px}
+.payout-pair small{display:block;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#8a6a78}.payout-pair strong{display:block;margin:4px 0 0;font-size:clamp(16px,1.35vw,22px)}
+.kpi .payout-pair strong.negative{color:#d2335f}.kpi .payout-pair strong.positive{color:#138a5c}
+html[data-theme="dark"] .payout-pair>div+div{border-left-color:#4a3550}html[data-theme="dark"] .payout-pair small{color:#c1bfdb}
+html[data-theme="dark"] .kpi .payout-pair strong.negative{color:#ff7fa3}html[data-theme="dark"] .kpi .payout-pair strong.positive{color:#6fe0ab}
 '''
 
 PRISM_JS = r'''

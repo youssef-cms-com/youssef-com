@@ -885,7 +885,10 @@ def buyer_calc(period_id,buyer_id,include_history=True):
         products.append(q)
     upsell_orders=c.execute('select count(*) cnt from deliveries where period_id=? and buyer_id=? and upsell_mad>0',(period_id,buyer_id)).fetchone()['cnt'];c.close();af_ups=african_upsell_stats(period_id,buyer_id)
     operating_profit=gross-total_spend_mad
-    return dict(buyer=dict(b),rows=rows,products=products,deliveries=total_del,morocco_del=morocco_del,africa_del=africa_del,base_usd=total_base_usd,base_mad=total_base_mad,upsell=total_upsell,upsell_orders=upsell_orders,upsell_share=(total_upsell/gross*100 if gross else 0),gross=gross,spend_usd=total_spend,spend_mad=total_spend_mad,operating_profit=operating_profit,net_profit=operating_profit,profit_margin=(operating_profit/gross*100 if gross else 0),bonus=bonus,bonus_africa=mba,bonus_maroc=mbm,bonus_africa_label=lab_a,bonus_maroc_label=lab_m,adj=a,deductible_usdt=net_usdt_sent,deductible_mad=usdt_ded_mad,remise_ded=remise_ded,manual_credit=manual_credit,auto_credit=auto_credit,credit_ded=credit_ded,final=final,carry_forward=max(0.0,-final),recon_gap=recon_gap,settings=dict(s),african_upsells=af_ups)
+    # month_final: this month's own payout, before the automatic credit carried
+    # from earlier months. `final` stays the cumulative figure (it subtracts it).
+    month_final=final+auto_credit
+    return dict(buyer=dict(b),rows=rows,products=products,deliveries=total_del,morocco_del=morocco_del,africa_del=africa_del,base_usd=total_base_usd,base_mad=total_base_mad,upsell=total_upsell,upsell_orders=upsell_orders,upsell_share=(total_upsell/gross*100 if gross else 0),gross=gross,spend_usd=total_spend,spend_mad=total_spend_mad,operating_profit=operating_profit,net_profit=operating_profit,profit_margin=(operating_profit/gross*100 if gross else 0),bonus=bonus,bonus_africa=mba,bonus_maroc=mbm,bonus_africa_label=lab_a,bonus_maroc_label=lab_m,adj=a,deductible_usdt=net_usdt_sent,deductible_mad=usdt_ded_mad,remise_ded=remise_ded,manual_credit=manual_credit,auto_credit=auto_credit,credit_ded=credit_ded,final=final,month_final=month_final,carry_forward=max(0.0,-final),recon_gap=recon_gap,settings=dict(s),african_upsells=af_ups)
 
 def negative_streak(period_id,buyer_id):
     c=db();p=c.execute('select year,month from periods where id=?',(period_id,)).fetchone()
@@ -947,7 +950,7 @@ def buyer_history(period_id,buyer_id):
     periods=c.execute('select id,label from periods where (year<? or (year=? and month<=?)) order by year,month',(p['year'],p['year'],p['month'])).fetchall();c.close()
     out=[]
     for pr in periods:
-        x=buyer_calc(pr['id'],buyer_id,True);out.append({'period_id':pr['id'],'label':pr['label'],'final':float(x['final']),'carry_forward':max(0.0,-float(x['final']))})
+        x=buyer_calc(pr['id'],buyer_id,True);out.append({'period_id':pr['id'],'label':pr['label'],'final':float(x['final']),'month_final':float(x['month_final']),'carry_forward':max(0.0,-float(x['final']))})
     return out
 
 
