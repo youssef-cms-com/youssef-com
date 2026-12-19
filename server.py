@@ -12,7 +12,7 @@ from prism_theme import PRISM_CSS, PRISM_JS
 from mockup_v11 import MOCKUP_CSS, MOCKUP_JS
 from mockup_dashboard import render_dashboard
 from ui_v12 import V12_CSS, V12_JS, V12_HEAD_JS, SPECULATION_RULES
-from ui_assets import ui_icon
+from ui_assets import ui_icon, country_flag
 from import_undo import import_delete_preview, remove_active_import
 
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','5000'))
@@ -298,13 +298,18 @@ def dashboard(pid):
 def buyers_page(pid):
     p=period(pid);xs=period_summary(pid);card_parts=[]
     for x in xs:
-        streak,_=negative_streak(pid,x['buyer']['id']); risk=f'<span class="pill risk">{streak}× negative</span>' if streak else ''
-        leave=(f'''<form method="post" action="/buyers/leave/{pid}/{x['buyer']['id']}" class="leave-form" onsubmit="return confirm('Mark this media buyer as LEFT TEAM? Historical data will be kept.')"><input name="reason" placeholder="Reason (optional)"><button class="btn danger compact-btn">Leave team</button></form>''' if x['buyer']['status']=='CURRENT' else f'''<form method="post" action="/buyers/reactivate/{pid}/{x['buyer']['id']}" class="leave-form"><button class="btn secondary compact-btn">Reactivate</button></form>''')
-        card_parts.append(f'''<div class="buyer-card"><a class="buyer-card-main" href="/buyer/{pid}/{x['buyer']['id']}"><div class="buyer-card-top"><span class="avatar lg">{''.join(z[0] for z in x['buyer']['name'].split()[:2])}</span><span class="pill {'former' if x['buyer']['status']!='CURRENT' else ''}">{esc(x['buyer']['status'])}</span></div><h3>{esc(x['buyer']['name'])}</h3>{risk}<div class="buyer-metrics"><span><small>Deliveries</small><b>{x['deliveries']:,}</b></span><span><small>Net Profit</small><b class="{'positive' if x['net_profit']>=0 else 'negative'}">{money(x['net_profit'])}</b></span><span><small>Payout mois</small><b class="{'positive' if x['month_final']>=0 else 'negative'}">{money(x['month_final'])}</b></span><span><small>Payout cumulé</small><b class="{'positive' if x['final']>=0 else 'negative'}">{money(x['final'])}</b></span><span style="grid-column:1/-1"><small>Carry Credit</small><b>{money(x['carry_forward'])}</b></span></div></a>{leave}</div>''')
+        b=x['buyer'];former=b['status']!='CURRENT'
+        streak,_=negative_streak(pid,b['id']); risk=f'<span class="mb-risk">{ui_icon("alert",12)}{streak}× negative</span>' if streak else ''
+        leave=(f'''<form method="post" action="/buyers/leave/{pid}/{b['id']}" class="mb-action" onsubmit="return confirm('Mark this media buyer as LEFT TEAM? Historical data will be kept.')"><input name="reason" placeholder="Reason (optional)"><button class="mb-btn danger">Leave team</button></form>''' if not former else f'''<form method="post" action="/buyers/reactivate/{pid}/{b['id']}" class="mb-action"><button class="mb-btn">Reactivate</button></form>''')
+        card_parts.append(f'''<div class="mb-card {'former' if former else ''} {'at-risk' if streak>=3 else ''}"><a class="mb-main" href="/buyer/{pid}/{b['id']}">
+          <div class="mb-top"><span class="bp-avatar sm tone-{avatar_tone(b['name'])}">{esc(initials(b['name']))}</span><div class="mb-name"><h3>{esc(b['name'])}</h3><span class="bp-status {'former' if former else ''}">{esc(b['status'])}</span></div><span class="mb-go">{ui_icon('arrow-right',16)}</span></div>
+          {risk}<div class="mb-hero"><div><small>Net Profit</small><strong class="{sign_cls(x['net_profit'])}">MAD {money(x['net_profit'])}</strong></div><div class="mb-dlv"><b>{x['deliveries']:,}</b><small>Deliveries</small></div></div>
+          <div class="mb-pay"><div><small>Payout mois</small><b class="{sign_cls(x['month_final'])}">{money(x['month_final'])}</b></div><div><small>Payout cumulé</small><b class="{sign_cls(x['final'])}">{money(x['final'])}</b></div></div>
+          <div class="mb-foot"><span>Carry Credit</span><b>{money(x['carry_forward'])} MAD</b></div></a>{leave}</div>''')
     cards=''.join(card_parts)
     c=db();bs=c.execute('select * from buyers order by case status when "CURRENT" then 0 else 1 end,name').fetchall();c.close()
     aliases=''
-    body=f'''<section class="hero"><div><span class="eyebrow">Team management</span><h1>Media Buyers</h1><p>Open any buyer for complete calculation details, charts and analysis.</p></div></section><div class="panel add-panel"><div><h2>Add new media buyer</h2><p class="muted">New buyers become available immediately in imports, calculations and adjustments.</p></div><form method="post" action="/buyers/{pid}" class="inline-form"><input name="name" placeholder="Full media buyer name" required><select name="status"><option>CURRENT</option><option>FORMER / JULY</option></select><input name="aliases" placeholder="Aliases (comma separated)"><button class="btn">+ Add buyer</button></form></div><div class="buyer-grid">{cards}</div>'''
+    body=f'''<section class="hero"><div><span class="eyebrow">Team management</span><h1>Media Buyers</h1><p>Open any buyer for complete calculation details, charts and analysis.</p></div></section><div class="panel add-panel"><div><h2>Add new media buyer</h2><p class="muted">New buyers become available immediately in imports, calculations and adjustments.</p></div><form method="post" action="/buyers/{pid}" class="inline-form"><input name="name" placeholder="Full media buyer name" required><select name="status"><option>CURRENT</option><option>FORMER / JULY</option></select><input name="aliases" placeholder="Aliases (comma separated)"><button class="btn">+ Add buyer</button></form></div><div class="mb-grid">{cards}</div>'''
     return page('Media Buyers',body,p)
 
 def buyer_page(pid,bid):
@@ -329,28 +334,86 @@ def buyer_page(pid,bid):
                 f'<td class="num"><strong>{row["breakdown_count"]} DLV</strong></td></tr>'
                 f'</tbody></table></details>')
     products=''.join(f'''<tr><td>{esc(r['market'])}</td><td>{esc(r['product'])}</td><td class="num">{r['deliveries']}</td><td class="num">{r['upsell_orders'] or 0}</td><td>{unit_commission_cell(r)}</td><td class="num">{money(r['base_generated_mad'] or 0)}</td><td class="num">{money(r['upsell_mad'] or 0)}</td></tr>''' for r in x['products'][:150])
-    market_chart=bar_chart(x['rows'],'profit_mad',currency=True); delivery_chart=bar_chart(x['rows'],'deliveries')
-    commission_donut=donut([('Base commission MAD',x['base_mad'],'#5b8def'),('Upsells MAD',x['upsell'],'#4ec7a5'),('Bonus MAD',x['bonus'],'#f3b35a')],'Generated + bonus',f"{money(x['gross']+x['bonus'])} MAD")
     analysis=[]
-    if x['net_profit']>=0: analysis.append(f"Net profit is positive at {money(x['net_profit'])} MAD with a {x['profit_margin']:.1f}% margin on generated commission.")
-    else: analysis.append(f"Net profit is negative by {money(abs(x['net_profit']))} MAD; system spend is above generated commission.")
-    analysis.append(f"Generated commission is unified in MAD: Morocco stays native MAD, while non-Morocco commission is converted at {x['settings']['other_usd_mad']:.2f} MAD/USD.")
-    if x['upsell_orders']: analysis.append(f"{x['upsell_orders']} paid upsells contribute {money(x['upsell'])} MAD ({x['upsell_share']:.1f}% of generated commission).")
-    if x['african_upsells']['pending']: analysis.append(f"{x['african_upsells']['pending']} African upsell candidates are still pending approval and are not included in this buyer's commission.")
-    if x['bonus']: analysis.append(f"Delivery targets generated {money(x['bonus'])} MAD in bonuses.")
-    if x['auto_credit']: analysis.append(f"Automatic carried credit of {money(x['auto_credit'])} MAD from the previous month is deducted from this payout.")
-    if streak>=3: analysis.append(f"CRITICAL: this is the {streak}rd consecutive negative payout month. Team-leave review is required.")
-    if abs(x['recon_gap'])>.01: analysis.append(f"Spend reconciliation has a {money(x['recon_gap'])} USDT gap that should be reviewed.")
-    insights=''.join(f'<li>{esc(t)}</li>' for t in analysis)
-    body=f'''<section class="buyer-hero"><div class="buyer-title"><span class="avatar xl">{''.join(z[0] for z in x['buyer']['name'].split()[:2])}</span><div><span class="eyebrow">Media buyer analysis</span><h1>{esc(x['buyer']['name'])}</h1><p>{esc(p['label'])} · Morocco {x['morocco_del']} DLV · Africa {x['africa_del']} DLV</p></div></div><span class="pill {'former' if x['buyer']['status']!='CURRENT' else ''}">{esc(x['buyer']['status'])}</span></section>
-    {f'<div class="risk-alert critical"><div><b>Successive negative payout alert</b><span>This buyer has {streak} consecutive negative payout months. Recommendation: leave the team.</span></div></div>' if streak>=3 else ''}<div class="kpis six"><div class="kpi blue"><span>Deliveries</span><strong>{x['deliveries']:,}</strong><small>Total delivered orders</small></div><div class="kpi green"><span>Generated Commission</span><strong>MAD {money(x['gross'])}</strong><small>All markets unified in MAD</small></div><div class="kpi amber"><span>Paid Upsell</span><strong>MAD {money(x['upsell'])}</strong><small>{x['upsell_orders']} paid · {x['african_upsells']['pending']} Africa pending</small></div><div class="kpi violet"><span>USDT Deduction Base</span><strong>{money(x['deductible_usdt'])}</strong><small>{money(a['usdt_sent'])} sent − {money(a['test_spend'])} test · MAD {money(x['deductible_mad'])}</small></div><div class="kpi teal featured"><span>NET PROFIT</span><strong>MAD {money(x['net_profit'])}</strong><small>{x['profit_margin']:.1f}% margin · CMS − spend</small></div><div class="kpi coral"><span>Final Payout</span><div class="payout-pair"><div><small>Ce mois</small><strong class="{'negative' if x['month_final']<0 else 'positive'}">MAD {money(x['month_final'])}</strong></div><div><small>Cumulé</small><strong class="{'negative' if x['final']<0 else 'positive'}">MAD {money(x['final'])}</strong></div></div><small>Cumulé = ce mois − crédit reporté {money(x['auto_credit'])}</small></div></div>
-    <div class="analytics-grid buyer-analytics"><div class="panel"><div class="panel-head"><div><span class="eyebrow">Profit analysis</span><h2>Net profit by market</h2></div></div>{market_chart}</div><div class="panel"><div class="panel-head"><div><span class="eyebrow">Delivery mix</span><h2>Deliveries by market</h2></div></div>{delivery_chart}</div><div class="panel">{commission_donut}</div><div class="panel insight-panel"><span class="eyebrow">Automated analysis</span><h2>Performance insights</h2><ul class="insights">{insights}</ul></div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">MAD-first payout</span><h2>Final payout bridge</h2></div><span class="pill">USD→MAD {x['settings']['other_usd_mad']:.2f} · USDT→MAD {x['settings']['usdt_mad']:.2f}</span></div><div class="bridge"><div class="step"><small>Generated CMS MAD</small><strong>{money(x['gross'])}</strong></div><div class="step danger"><small>− Net USDT after test spend (MAD)</small><strong>{money(x['deductible_mad'])}</strong></div><div class="step good"><small>+ Bonus MAD</small><strong>{money(x['bonus'])}</strong></div><div class="step danger"><small>− 80% Remise</small><strong>{money(x['remise_ded'])}</strong></div><div class="step danger"><small>− Manual credit</small><strong>{money(x['manual_credit'])}</strong></div><div class="step final-step"><small>Final payout mois MAD</small><strong>{money(x['month_final'])}</strong></div><div class="step danger"><small>− Auto carry credit</small><strong>{money(x['auto_credit'])}</strong></div><div class="step final-step"><small>Final payout cumulé MAD</small><strong>{money(x['final'])}</strong></div><div class="step"><small>Next-month credit</small><strong>{money(x['carry_forward'])}</strong></div></div></div>
-    <div class="grid2"><div class="panel"><div class="panel-head"><h2>Spend reconciliation</h2><span class="pill {recon}">{'Balanced' if abs(x['recon_gap'])<.01 else 'Review gap'}</span></div><table class="compact-table"><tr><td>System spend</td><td class="num">${money(x['spend_usd'])}</td></tr><tr><td>USDT sent</td><td class="num">{money(a['usdt_sent'])}</td></tr><tr><td>Charges</td><td class="num">{money(a['charges'])}</td></tr><tr><td>Test spend</td><td class="num">{money(a['test_spend'])}</td></tr><tr><td><strong>Net USDT deduction base</strong></td><td class="num"><strong>{money(x['deductible_usdt'])} USDT</strong></td></tr><tr><td>Wallet rest</td><td class="num">{money(a['wallet_rest'])}</td></tr><tr class="{recon}"><td><strong>Reconciliation gap</strong></td><td class="num"><strong>{money(x['recon_gap'])}</strong></td></tr></table></div><div class="panel"><div class="panel-head"><h2>Commission composition</h2></div><table class="compact-table"><tr><td>Base commission MAD</td><td class="num">{money(x['base_mad'])}</td></tr><tr><td>Upsells MAD</td><td class="num">{money(x['upsell'])}</td></tr><tr><td><strong>Generated commission MAD</strong></td><td class="num"><strong>{money(x['gross'])}</strong></td></tr><tr><td>Bonus MAD</td><td class="num">{money(x['bonus'])}</td></tr><tr><td>Remise deducted MAD</td><td class="num">{money(x['remise_ded'])}</td></tr><tr><td>Auto carry credit MAD</td><td class="num">{money(x['auto_credit'])}</td></tr><tr><td>Manual credit MAD</td><td class="num">{money(x['manual_credit'])}</td></tr><tr><td>Next-month credit if negative</td><td class="num">{money(x['carry_forward'])}</td></tr><tr><td>System spend MAD</td><td class="num">{money(x['spend_mad'])}</td></tr><tr><td><strong>Net profit MAD</strong></td><td class="num {'positive' if x['net_profit']>=0 else 'negative'}"><strong>{money(x['net_profit'])}</strong></td></tr></table></div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Cross-month history</span><h2>Payout & carried credit</h2></div><span class="pill {'risk' if streak>=3 else ''}">{streak} consecutive negative</span></div><div class="table-wrap"><table><thead><tr><th>Month</th><th class="num">Final payout mois MAD</th><th class="num">Final payout cumulé MAD</th><th class="num">Credit carried forward</th></tr></thead><tbody>{''.join(f'<tr><td><a class="text-link" href="/buyer/{h["period_id"]}/{bid}">{esc(h["label"])}</a></td><td class="num {"negative" if h["month_final"]<0 else "positive"}">{money(h["month_final"])}</td><td class="num {"negative" if h["final"]<0 else "positive"}">{money(h["final"])}</td><td class="num">{money(h["carry_forward"])}</td></tr>' for h in hist)}</tbody></table></div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Country detail</span><h2>Market calculation</h2></div></div><div class="table-wrap"><table><thead><tr><th>Market</th><th class="num">DLV</th><th class="num">Native CMS</th><th class="num">Base CMS MAD</th><th class="num">Upsell MAD</th><th class="num">Generated MAD</th><th class="num">System Spend $</th><th class="num">CPD $</th><th class="num">Net Profit MAD</th></tr></thead><tbody>{country}</tbody></table></div></div>
-    <div class="panel"><div class="panel-head"><div><span class="eyebrow">Upsell & products</span><h2>Product commission details</h2></div><span class="pill">{x['upsell_orders']} upsell orders</span></div><div class="table-wrap"><table><thead><tr><th>Market</th><th>Product</th><th class="num">DLV</th><th class="num">Upsell Orders</th><th class="num">Commission / 1 PC</th><th class="num">Base CMS MAD</th><th class="num">Upsell MAD</th></tr></thead><tbody>{products}</tbody></table></div></div>'''
-    return page(x['buyer']['name'],body,p)
+    if x['net_profit']>=0: analysis.append(('good',f"Net profit is positive at {money(x['net_profit'])} MAD with a {x['profit_margin']:.1f}% margin on generated commission."))
+    else: analysis.append(('bad',f"Net profit is negative by {money(abs(x['net_profit']))} MAD; system spend is above generated commission."))
+    analysis.append(('info',f"Generated commission is unified in MAD: Morocco stays native MAD, while non-Morocco commission is converted at {x['settings']['other_usd_mad']:.2f} MAD/USD."))
+    if x['upsell_orders']: analysis.append(('good',f"{x['upsell_orders']} paid upsells contribute {money(x['upsell'])} MAD ({x['upsell_share']:.1f}% of generated commission)."))
+    if x['african_upsells']['pending']: analysis.append(('warn',f"{x['african_upsells']['pending']} African upsell candidates are still pending approval and are not included in this buyer's commission."))
+    if x['bonus']: analysis.append(('good',f"Delivery targets generated {money(x['bonus'])} MAD in bonuses."))
+    if x['auto_credit']: analysis.append(('warn',f"Automatic carried credit of {money(x['auto_credit'])} MAD from the previous month is deducted from this payout."))
+    if streak>=3: analysis.append(('bad',f"CRITICAL: this is the {streak}rd consecutive negative payout month. Team-leave review is required."))
+    if abs(x['recon_gap'])>.01: analysis.append(('warn',f"Spend reconciliation has a {money(x['recon_gap'])} USDT gap that should be reviewed."))
+    return _buyer_page_v12(p,x,a,bid,streak,hist,recon,country,products,analysis)
+
+AVATAR_TONES=('a','b','c','d','e','f')
+def initials(name):return ''.join(z[0] for z in (name or '?').split()[:2]).upper()
+def avatar_tone(name):return AVATAR_TONES[sum(map(ord,name or ''))%len(AVATAR_TONES)]
+def sign_cls(v):return 'negative' if v<0 else 'positive'
+
+def _buyer_page_v12(p,x,a,bid,streak,hist,recon,country,products,analysis):
+    """Buyer analysis page (v12 layout). Same figures as before, regrouped to read top-down:
+    who / payout -> key numbers -> how the payout is built -> markets -> details."""
+    b=x['buyer'];name=b['name'];former=b['status']!='CURRENT'
+    hero=f'''<section class="bp-hero"><div class="bp-id"><span class="bp-avatar tone-{avatar_tone(name)}">{esc(initials(name))}</span><div>
+      <span class="bp-eyebrow">Media buyer analysis</span><h1>{esc(name)}</h1>
+      <div class="bp-chips"><span class="bp-status {'former' if former else ''}">{esc(b['status'])}</span><span class="bp-chip">{ui_icon('calendar',14)}{esc(p['label'])}</span>
+      <span class="bp-chip">{country_flag('MAROC','Maroc')}Morocco <b>{x['morocco_del']:,}</b> DLV</span><span class="bp-chip">{ui_icon('globe',14)}Africa <b>{x['africa_del']:,}</b> DLV</span></div></div></div>
+      <div class="bp-payout payout-pair"><div class="bp-pay {sign_cls(x['month_final'])}"><small>Ce mois</small><strong class="{sign_cls(x['month_final'])}">MAD {money(x['month_final'])}</strong><span>Final payout du mois</span></div>
+      <div class="bp-pay {sign_cls(x['final'])}"><small>Cumulé</small><strong class="{sign_cls(x['final'])}">MAD {money(x['final'])}</strong><span>Cumulé = ce mois − crédit reporté {money(x['auto_credit'])}</span></div></div></section>'''
+    alert=(f'<div class="bp-alert">{ui_icon("alert",20)}<div><b>Successive negative payout alert</b><span>This buyer has {streak} consecutive negative payout months. Recommendation: leave the team.</span></div></div>' if streak>=3 else '')
+    def stat(icon,tone,label,value,sub,cls=''):
+        return f'<div class="bp-stat tone-{tone}"><span class="bp-stat-icon">{ui_icon(icon,18)}</span><div><span>{label}</span><strong class="{cls}">{value}</strong><small>{sub}</small></div></div>'
+    stats='<div class="bp-stats">'+''.join([
+        stat('truck','violet','Deliveries',f"{x['deliveries']:,}",'Total delivered orders'),
+        stat('coins','green','Generated commission',f"MAD {money(x['gross'])}",'All markets unified in MAD'),
+        stat('tag','amber','Paid upsell',f"MAD {money(x['upsell'])}",f"{x['upsell_orders']} paid · {x['african_upsells']['pending']} Africa pending"),
+        stat('wallet','blue','USDT deduction base',f"{money(x['deductible_usdt'])}",f"{money(a['usdt_sent'])} sent − {money(a['test_spend'])} test · MAD {money(x['deductible_mad'])}"),
+        stat('trending-up','teal','Net profit',f"MAD {money(x['net_profit'])}",f"{x['profit_margin']:.1f}% margin · CMS − spend",sign_cls(x['net_profit'])),
+    ])+'</div>'
+    # Payout bridge as a waterfall: each line's bar is sized against the largest amount.
+    steps=[('Generated CMS MAD',x['gross'],'base'),('− Net USDT after test spend (MAD)',x['deductible_mad'],'minus'),('+ Bonus MAD',x['bonus'],'plus'),
+           ('− 80% Remise',x['remise_ded'],'minus'),('− Manual credit',x['manual_credit'],'minus'),('Final payout mois MAD',x['month_final'],'total'),
+           ('− Auto carry credit',x['auto_credit'],'minus'),('Final payout cumulé MAD',x['final'],'total'),('Next-month credit',x['carry_forward'],'note')]
+    top=max([abs(float(v or 0)) for _,v,_ in steps]+[1])
+    bridge=''.join(f'''<div class="bp-step {kind} {sign_cls(v) if kind=='total' else ''}"><span class="bp-step-label">{esc(label)}</span>
+      <div class="bp-step-bar"><i style="width:{max(1.5,abs(float(v or 0))/top*100) if v else 0:.1f}%"></i></div><strong>{money(v)}</strong></div>''' for label,v,kind in steps)
+    icons={'good':'check-circle','bad':'alert','warn':'bell','info':'sparkles'}
+    insights=''.join(f'<li class="{k}"><span>{ui_icon(icons[k],15)}</span><p>{esc(t)}</p></li>' for k,t in analysis)
+    # Markets: deliveries share + generated + profit, one row each.
+    rows=sorted(x['rows'],key=lambda r:(-r['deliveries'],-abs(r['profit_mad'])))
+    dmax=max([r['deliveries'] for r in rows]+[1])
+    markets=''.join(f'''<div class="bp-market"><span class="bp-flag">{country_flag(r['code'],r['market'])}</span><div class="bp-market-main"><div class="bp-market-top"><b>{esc(r['market'])}</b><small>{esc(r['grp'])}</small></div>
+      <div class="bp-market-bar"><i style="width:{r['deliveries']/dmax*100:.1f}%"></i></div></div>
+      <div class="bp-market-num"><b>{r['deliveries']:,}</b><small>DLV</small></div><div class="bp-market-num"><b>{money(r['gross_mad'])}</b><small>Generated MAD</small></div>
+      <div class="bp-market-num"><b class="{sign_cls(r['profit_mad'])}">{money(r['profit_mad'])}</b><small>Net profit MAD</small></div></div>''' for r in rows) or '<p class="bp-empty">No activity.</p>'
+    segs=[('Base commission MAD',x['base_mad'],'#7c3aed'),('Upsells MAD',x['upsell'],'#10b981'),('Bonus MAD',x['bonus'],'#f59e0b')]
+    total=sum(max(0,float(v)) for _,v,_ in segs) or 1;cur=0;stops=[]
+    for _,v,c in segs:
+        nxt=cur+max(0,float(v))/total*360;stops.append(f'{c} {cur:.1f}deg {nxt:.1f}deg');cur=nxt
+    kv=lambda rows:''.join(f'<div class="bp-kv {cls}"><span>{label}</span><b>{val}</b></div>' for label,val,cls in rows)
+    composition=kv([('Base commission MAD',money(x['base_mad']),'dot-a'),('Upsells MAD',money(x['upsell']),'dot-b'),('Generated commission MAD',money(x['gross']),'strong'),
+        ('Bonus MAD',money(x['bonus']),'dot-c'),('Remise deducted MAD',money(x['remise_ded']),''),('Auto carry credit MAD',money(x['auto_credit']),''),
+        ('Manual credit MAD',money(x['manual_credit']),''),('Next-month credit if negative',money(x['carry_forward']),''),('System spend MAD',money(x['spend_mad']),''),
+        ('Net profit MAD',f'<span class="{sign_cls(x["net_profit"])}">{money(x["net_profit"])}</span>','strong')])
+    reconcile=kv([('System spend',f"${money(x['spend_usd'])}",''),('USDT sent',money(a['usdt_sent']),''),('Charges',money(a['charges']),''),('Test spend',money(a['test_spend']),''),
+        ('Net USDT deduction base',f"{money(x['deductible_usdt'])} USDT",'strong'),('Wallet rest',money(a['wallet_rest']),''),('Reconciliation gap',money(x['recon_gap']),f'strong gap-{recon}')])
+    hmax=max([abs(float(h['month_final'])) for h in hist]+[1])
+    hist_bars=''.join(f'''<a class="bp-hbar {sign_cls(h['month_final'])} {'on' if h['period_id']==p['id'] else ''}" href="/buyer/{h['period_id']}/{bid}" title="{esc(h['label'])}: {money(h['month_final'])} MAD"><i style="height:{max(4,abs(float(h['month_final']))/hmax*100):.0f}%"></i><small>{esc(h['label'])}</small></a>''' for h in hist)
+    hist_rows=''.join(f'<tr><td><a class="text-link" href="/buyer/{h["period_id"]}/{bid}">{esc(h["label"])}</a></td><td class="num {sign_cls(h["month_final"])}">{money(h["month_final"])}</td><td class="num {sign_cls(h["final"])}">{money(h["final"])}</td><td class="num">{money(h["carry_forward"])}</td></tr>' for h in hist)
+    def head(eyebrow,title,extra=''):
+        return f'<div class="bp-head"><div><span class="bp-eyebrow">{eyebrow}</span><h2>{title}</h2></div>{extra}</div>'
+    body=f'''<div class="bp">{hero}{alert}{stats}
+    <div class="bp-grid two"><div class="panel bp-panel">{head('MAD-first payout','Final payout bridge',f'<span class="bp-pill">USD→MAD {x["settings"]["other_usd_mad"]:.2f} · USDT→MAD {x["settings"]["usdt_mad"]:.2f}</span>')}<div class="bp-bridge">{bridge}</div></div>
+      <div class="panel bp-panel">{head('Automated analysis','Performance insights')}<ul class="bp-insights">{insights}</ul></div></div>
+    <div class="bp-grid wide"><div class="panel bp-panel">{head('Markets','Deliveries & profit by market',f'<span class="bp-pill">{len(rows)} active</span>')}<div class="bp-markets">{markets}</div></div>
+      <div class="panel bp-panel">{head('Commission','Commission composition')}<div class="bp-donut-wrap"><div class="bp-donut" style="background:conic-gradient({','.join(stops)})"><div><small>Generated + bonus</small><strong>{money(x['gross']+x['bonus'])}</strong><small>MAD</small></div></div></div><div class="bp-kvs">{composition}</div></div></div>
+    <div class="bp-grid two"><div class="panel bp-panel">{head('Cross-month history','Payout & carried credit',f'<span class="bp-pill {"risk" if streak>=3 else ""}">{streak} consecutive negative</span>')}<div class="bp-hist">{hist_bars}</div>
+      <div class="table-wrap"><table><thead><tr><th>Month</th><th class="num">Final payout mois MAD</th><th class="num">Final payout cumulé MAD</th><th class="num">Credit carried forward</th></tr></thead><tbody>{hist_rows}</tbody></table></div></div>
+      <div class="panel bp-panel">{head('USDT','Spend reconciliation',f'<span class="bp-pill {recon}">{"Balanced" if abs(x["recon_gap"])<.01 else "Review gap"}</span>')}<div class="bp-kvs">{reconcile}</div></div></div>
+    <div class="panel bp-panel">{head('Country detail','Market calculation')}<div class="table-wrap"><table><thead><tr><th>Market</th><th class="num">DLV</th><th class="num">Native CMS</th><th class="num">Base CMS MAD</th><th class="num">Upsell MAD</th><th class="num">Generated MAD</th><th class="num">System Spend $</th><th class="num">CPD $</th><th class="num">Net Profit MAD</th></tr></thead><tbody>{country}</tbody></table></div></div>
+    <div class="panel bp-panel">{head('Upsell & products','Product commission details',f'<span class="bp-pill">{x["upsell_orders"]} upsell orders</span>')}<div class="table-wrap"><table><thead><tr><th>Market</th><th>Product</th><th class="num">DLV</th><th class="num">Upsell Orders</th><th class="num">Commission / 1 PC</th><th class="num">Base CMS MAD</th><th class="num">Upsell MAD</th></tr></thead><tbody>{products}</tbody></table></div></div></div>'''
+    return page(name,body,p)
 
 def african_upsells_page(pid,decision='PENDING'):
     p=period(pid);decision=(decision or 'PENDING').upper();decision=decision if decision in ('ALL','PENDING','APPROVED','REJECTED') else 'PENDING'
