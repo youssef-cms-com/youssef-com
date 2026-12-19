@@ -6,6 +6,7 @@ invented because the delivered-order database does not contain their source.
 """
 from __future__ import annotations
 import calendar
+import json
 from collections import defaultdict
 from datetime import datetime
 from app import *
@@ -23,6 +24,11 @@ def period(pid):
 
 FLAGS={'MAROC':'🇲🇦','RDC':'🇨🇩','LEBANON':'🇱🇧','CAMEROUN':'🇨🇲','GABON':'🇬🇦','CONGO':'🇨🇬','MALI':'🇲🇱',
        'GUINEE':'🇬🇳','TOGO':'🇹🇬','BENIN':'🇧🇯','TCHAD':'🇹🇩','BURKINA_FASO':'🇧🇫','TUNISIA':'🇹🇳','UAE':'🇦🇪','ITALY':'🇮🇹'}
+# Country centres (lon, lat) used to point the dashboard globe at each market.
+COORDS={'MAROC':(-7.09,31.79),'RDC':(23.65,-2.88),'MALI':(-3.99,17.57),'GUINEE':(-10.94,10.44),
+        'CONGO':(15.83,-0.23),'CAMEROUN':(12.35,7.37),'TOGO':(0.82,8.62),'BENIN':(2.32,9.31),
+        'GABON':(11.61,-0.80),'TCHAD':(18.73,15.45),'BURKINA_FASO':(-1.56,12.24),'LEBANON':(35.86,33.85),
+        'TUNISIA':(9.54,33.89),'UAE':(54.0,23.4),'ITALY':(12.57,41.87)}
 COLORS=['#7a2bf4','#16a5ec','#10c77c','#ffb42a','#a8b0d7','#f46d99','#7053d4']
 FR_NAMES={'MAROC':'Maroc','LEBANON':'Liban','CAMEROUN':'Cameroun','GUINEE':'Guinée','TUNISIA':'Tunisie','UAE':'Émirats arabes unis'}
 def market_name(m):return FR_NAMES.get(m.get('code'),m['market'])
@@ -80,21 +86,32 @@ def render_dashboard(pid,page_fn,user):
         market_display=markets[:4]+[dict(code='OTHER',market='Autres marchés',deliveries=sum(m['deliveries'] for m in markets[4:]),
                                       gross_mad=sum(m['gross_mad'] for m in markets[4:]))]
     market_rows=''.join(
-        f'<div class="mock-market-row" data-market="{esc(m["code"])}" id="market-{esc(m["code"])}">'
+        f'<div class="mock-market-row" data-market="{esc(m["code"])}" id="market-{esc(m["code"])}" title="Voir sur le globe">'
         f'<span class="flag">{country_flag(m["code"],market_name(m))}</span><span class="name">{esc(market_name(m))}</span>'
         f'<span class="count">{m["deliveries"]:,}</span><span class="pct">{(m["deliveries"]/market_total*100) if market_total else 0:.1f}%</span>'
         f'<div class="track"><div class="fill" style="width:{m["deliveries"]/market_max*100:.1f}%"></div></div></div>'
         for m in market_display) if market_display else '<p class="mock-empty">Aucune livraison enregistrée pour ce mois.</p>'
-    focus=next((m for m in markets if m['code']=='LEBANON'),markets[0] if markets else None)
+    # The globe tours every market with deliveries (largest first), so the
+    # callout starts on the same market the globe shows first.
+    globe_markets=[dict(code=m['code'],name=market_name(m),deliveries=int(m['deliveries']),
+                        share=f'{m["deliveries"]/market_total*100:.1f}%' if market_total else '0%',
+                        lon=COORDS[m['code']][0],lat=COORDS[m['code']][1],
+                        flag=country_flag(m['code'],market_name(m)))
+                   for m in markets if m['code'] in COORDS and int(m['deliveries'])>0]
+    globe_json=json.dumps(globe_markets,ensure_ascii=False).replace('</','<\\/')
+    focus=next((m for m in markets if globe_markets and m['code']==globe_markets[0]['code']),
+               next((m for m in markets if m['code']=='LEBANON'),markets[0] if markets else None))
     focus_flag=country_flag(focus['code'],market_name(focus)) if focus else ui_icon('globe',23)
     focus_name=esc(market_name(focus)) if focus else 'Marchés'
     focus_count=f'{focus["deliveries"]:,}' if focus else '0'
     focus_share=f'{focus["deliveries"]/market_total*100:.1f}%' if focus and market_total else '0%'
     globe=f'''<div class="mock-globe-wrap">
-        <canvas class="mockup-globe" width="440" height="440" role="img"
+        <canvas class="mockup-globe" width="440" height="440" role="img" data-markets="globe-markets"
             aria-label="Globe animé avec l'Afrique, l'Europe et le Moyen-Orient et les connexions entre marchés"></canvas>
-        <div class="mock-globe-callout"><span class="flag">{focus_flag}</span><div><strong>{focus_name}</strong>
-            <small>{focus_count} livraisons</small><small>{focus_share} du total</small></div></div>
+        <script type="application/json" id="globe-markets">{globe_json}</script>
+        <div class="mock-globe-callout" aria-live="polite"><span class="flag" data-g="flag">{focus_flag}</span><div><strong data-g="name">{focus_name}</strong>
+            <small data-g="count">{focus_count} livraisons</small><small data-g="share">{focus_share} du total</small></div></div>
+        <div class="globe-dots"></div>
         <small class="mock-globe-note">Globe interactif animé · Données réelles</small></div>'''
     days=calendar.monthrange(int(p['year']),int(p['month']))[1]
     counts=defaultdict(int)
@@ -103,7 +120,7 @@ def render_dashboard(pid,page_fn,user):
         if d:counts[d]+=int(r['cnt'])
     if counts:
         max_count=max(counts.values()) or 1
-        bars=''.join(f'<div class="mock-chart-bar" style="--h:{max(2,counts[d]/max_count*100):.1f}%" title="{d:02d}/{int(p["month"]):02d}: {counts[d]:,} livraisons"></div>' for d in range(1,days+1))
+        bars=''.join(f'<div class="mock-chart-bar" style="--h:{max(2,counts[d]/max_count*100):.1f}%;--i:{d}" title="{d:02d}/{int(p["month"]):02d}: {counts[d]:,} livraisons"></div>' for d in range(1,days+1))
         smooth=[]
         for d in range(1,days+1):
             window=[counts[x] for x in range(max(1,d-6),d+1)]

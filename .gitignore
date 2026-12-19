@@ -4,3 +4,5 @@ __pycache__/
 uploads/
 .env
 *.zip
+
+local_preview/

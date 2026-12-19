@@ -1,6 +1,14 @@
 """Regression checks for Remises Review approved highlighting and filtered totals."""
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+# Never touch the repository's youssef.db while testing.
+_TMP=tempfile.TemporaryDirectory()
+os.environ["DATA_DIR"]=_TMP.name
+os.environ["DB_PATH"]=str(Path(_TMP.name)/"remise-ui.sqlite3")
+os.environ["UPLOAD_DIR"]=str(Path(_TMP.name)/"uploads")
 import server
 
 def row(id, decision, buyer, gap):

@@ -1,5 +1,5 @@
 from __future__ import annotations
-import os,secrets,math,hashlib,hmac
+import os,secrets,math,hashlib,hmac,gzip,re
 from contextvars import ContextVar
 from email.parser import BytesParser
 from email.policy import default
@@ -11,6 +11,7 @@ from app import *
 from prism_theme import PRISM_CSS, PRISM_JS
 from mockup_v11 import MOCKUP_CSS, MOCKUP_JS
 from mockup_dashboard import render_dashboard
+from ui_v12 import V12_CSS, V12_JS, V12_HEAD_JS, SPECULATION_RULES
 from ui_assets import ui_icon
 from import_undo import import_delete_preview, remove_active_import
 
@@ -96,6 +97,19 @@ html[data-theme="dark"] .shell{background:linear-gradient(90deg,var(--nav2) 0 24
 '''
 APP_CSS += PRISM_CSS
 APP_CSS += MOCKUP_CSS
+APP_CSS += V12_CSS
+
+# CSS and JS are served as versioned files the browser caches for a year,
+# instead of being inlined (~170 KB incl. world map) into every page.
+def _script_body(s):
+    return re.sub(r'</script>\s*$','',re.sub(r'^\s*<script[^>]*>','',s.strip())).strip()
+APP_JS=';\n'.join(_script_body(x) for x in (PRISM_JS,MOCKUP_JS))+';\n'+V12_JS
+ASSET_VER=hashlib.sha1((APP_CSS+APP_JS).encode()).hexdigest()[:10]
+CSS_HREF=f'/assets/app.{ASSET_VER}.css'; JS_SRC=f'/assets/app.{ASSET_VER}.js'
+ASSETS={CSS_HREF:('text/css; charset=utf-8',APP_CSS.encode()),JS_SRC:('application/javascript; charset=utf-8',APP_JS.encode())}
+ASSETS={k:(t,b,gzip.compress(b,9)) for k,(t,b) in ASSETS.items()}
+HEAD_ASSETS=(f'<link rel="stylesheet" href="{CSS_HREF}"><script defer src="{JS_SRC}"></script>'
+             f'<script>{V12_HEAD_JS}</script>{SPECULATION_RULES}')
 
 def hp(p,s=None):
  s=s or secrets.token_hex(16);return s+'$'+hashlib.pbkdf2_hmac('sha256',p.encode(),s.encode(),200000).hex()
@@ -206,7 +220,7 @@ def page(title,body,p=None):
         topbar=f'''<header class="appbar"><div class="mock-head-greeting"><strong>Bonjour {esc(greeting)} <span class="wave">👋</span></strong><span>Vue globale des performances, livraisons et commissions</span></div><div class="appbar-actions">{selector}{market_picker}{sync_button}<a class="mock-notifications" href="/review/{pid}" title="Ouvrir le Review Center">{ui_icon('bell',19)}<i></i></a><button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">{ui_icon('moon',17,'moon-svg')}{ui_icon('sun',17,'sun-svg')}</span><span class="theme-label">Dark mode</span></button><span class="admin-chip">{esc(initials)}</span></div></header>'''
     else:
         topbar=f'''<header class="appbar"><div><span class="eyebrow">YOUSSEF.COM · Commission Platform</span><strong>{esc(title)} · {esc(p['label']) if p else 'YOUSSEF.COM'}</strong></div><div class="appbar-actions">{selector}{role_html}<button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode"><span class="theme-icon">{ui_icon('moon',17,'moon-svg')}{ui_icon('sun',17,'sun-svg')}</span><span class="theme-label">Dark mode</span></button><span class="live-dot">● Live calculations</span><span class="admin-chip">{esc(initials)}</span></div></header>''' if pid else ''
-    return f'''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf8ff"><title>{esc(title)} · YOUSSEF.COM</title><style>{APP_CSS}</style><script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');void 0}}}})();</script></head><body class="{'page-dashboard' if title=='Dashboard' else 'page-internal'}"><div class="shell">{nav(pid)}<div class="workspace">{topbar}<main class="content">{body}</main></div></div>{PRISM_JS}{MOCKUP_JS}</body></html>'''.encode()
+    return f'''<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf8ff"><title>{esc(title)} · YOUSSEF.COM</title>{HEAD_ASSETS}<script>(function(){{const key='youssef-theme';let theme='light';try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}document.documentElement.dataset.theme=theme;window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');void 0}}}})();</script></head><body class="{'page-dashboard' if title=='Dashboard' else 'page-internal'}"><div class="shell">{nav(pid)}<div class="workspace">{topbar}<main class="content">{body}</main></div></div></body></html>'''.encode()
 
 def bar_chart(items,value_key,label_key='market',currency=False):
     vals=[max(0,float(x.get(value_key,0) or 0)) for x in items]; mx=max(vals+[1])
@@ -875,7 +889,7 @@ def users_page(pid,error='',notice=''):
 def login(error=''):
     # Login shares the approved purple/light visual language and animated globe.
     globe='''<div class="mock-globe-wrap">
-        <canvas class="mockup-globe" width="480" height="480" role="img"
+        <canvas class="mockup-globe" width="480" height="480" role="img" data-variant="night"
             aria-label="Globe animé illustrant les marchés internationaux"></canvas>
         <div class="mock-globe-callout"><span class="flag">🌍</span><div>
             <strong>Multi-market</strong><small>Commissions & livraisons</small>
@@ -883,14 +897,13 @@ def login(error=''):
     return f'''<!doctype html><html lang="fr"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#faf8ff"><title>Connexion · YOUSSEF.COM</title>
-    <style>{APP_CSS}</style>
+    {HEAD_ASSETS}
     <script>(function(){{const key='youssef-theme';let theme='light';
     try{{theme=localStorage.getItem(key)||'light'}}catch(e){{}}
     document.documentElement.dataset.theme=theme;
     window.toggleYoussefTheme=function(){{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';
     document.documentElement.dataset.theme=t;try{{localStorage.setItem(key,t)}}catch(e){{}}
-    document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode');
-    document.querySelectorAll('.theme-icon').forEach(x=>x.textContent=t==='dark'?'☀':'☾')}}}})();</script>
+    document.querySelectorAll('.theme-label').forEach(x=>x.textContent=t==='dark'?'Light mode':'Dark mode')}}}})();</script>
     </head><body class="page-login">
     <div class="loginwrap">
       <div class="login-visual">{logo()}
@@ -904,7 +917,7 @@ def login(error=''):
       <div class="login">
         <div class="mobile-logo">{logo('compact')}</div>
         <button type="button" class="theme-toggle" onclick="toggleYoussefTheme()" aria-label="Toggle dark and light mode">
-            <span class="theme-icon">☾</span><span class="theme-label">Dark mode</span></button>
+            <span class="theme-icon">{ui_icon('moon',17,'moon-svg')}{ui_icon('sun',17,'sun-svg')}</span><span class="theme-label">Dark mode</span></button>
         <span class="eyebrow" style="margin-top:27px">Accès sécurisé · Espace privé</span>
         <h1>Bienvenue 👋</h1>
         <p class="muted">Connectez-vous à votre espace YOUSSEF.COM.</p>
@@ -918,10 +931,14 @@ def login(error=''):
         </form>
         <p class="login-foot">🔒 Accès réservé aux utilisateurs autorisés.</p>
       </div>
-    </div>{PRISM_JS}{MOCKUP_JS}</body></html>'''.encode()
+    </div></body></html>'''.encode()
 
 class H(BaseHTTPRequestHandler):
+    def accepts_gzip(self):
+        return 'gzip' in (self.headers.get('Accept-Encoding') or '')
     def out(self,data,status=200,ctype='text/html; charset=utf-8',headers=None):
+        if ctype.startswith('text/html') and len(data)>1400 and self.accepts_gzip():
+            data=gzip.compress(data,5);headers={**(headers or {}),'Content-Encoding':'gzip','Vary':'Accept-Encoding'}
         self.send_response(status);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));[self.send_header(k,v) for k,v in (headers or {}).items()];self.end_headers();self.wfile.write(data)
     def redirect(self,loc,headers=None): self.out(b'',302,'text/plain',{'Location':loc,**(headers or {})})
     def authed(self):
@@ -941,7 +958,15 @@ class H(BaseHTTPRequestHandler):
     def form(self):
         n=int(self.headers.get('Content-Length','0'));return {k:v[-1] for k,v in parse_qs(self.rfile.read(n).decode()).items()}
     def do_GET(self):
+        # GET pages only read data: memoize payout calculations for this request.
+        with calc_cache_scope():
+            return self._do_GET()
+    def _do_GET(self):
         u=urlparse(self.path);path=u.path;query=parse_qs(u.query)
+        if path in ASSETS:
+            ctype,raw,packed=ASSETS[path];cache={'Cache-Control':'public, max-age=31536000, immutable','Vary':'Accept-Encoding'}
+            if self.accepts_gzip():return self.out(packed,200,ctype,{**cache,'Content-Encoding':'gzip'})
+            return self.out(raw,200,ctype,cache)
         if path.startswith('/static/'):
             f=(BASE/path.lstrip('/')).resolve()
             static_root=(BASE/'static').resolve()

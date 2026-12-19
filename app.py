@@ -1,5 +1,7 @@
 from __future__ import annotations
 import os,re,sqlite3,unicodedata,difflib,secrets,html,io
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from datetime import datetime, timedelta
 from openpyxl import load_workbook, Workbook
@@ -83,6 +85,15 @@ def init_db(reset=False):
     for city,code in CITY_MAP.items():
         mid=market_id(c,code)
         if mid:c.execute('insert or ignore into city_mappings(city,city_norm,market_id,created_at,source) values(?,?,?,?,?)',(city,norm(city),mid,datetime.now().isoformat(timespec='seconds'),'BUILT-IN'))
+    # Read-speed indexes only (no data change). Every payout calculation filters
+    # deliveries/spend by period + buyer + market; without these each query
+    # scans the whole table.
+    c.executescript('''
+    create index if not exists idx_deliveries_period_buyer_market on deliveries(period_id,buyer_id,market_id);
+    create index if not exists idx_deliveries_period_market on deliveries(period_id,market_id);
+    create index if not exists idx_spend_period_buyer_market on spend(period_id,buyer_id,market_id);
+    create index if not exists idx_remise_reviews_period_buyer on remise_reviews(period_id,buyer_id,decision);
+    ''')
     c.commit(); c.close()
 
 def market_id(c,code):
@@ -829,7 +840,26 @@ def bonus_for(delivs,grp,settings):
         return mad, f'{mad:,.0f} MAD' if mad else '—'
     return 0,'—'
 
+# Read-only memo for buyer_calc, active only inside calc_cache_scope() (each GET
+# request). buyer_calc recurses through every earlier month and pages call it
+# for every buyer x month, so without the memo a page repeats the same work
+# hundreds of times. Nothing is cached across requests or during writes.
+_CALC_CACHE=ContextVar('buyer_calc_cache',default=None)
+
+@contextmanager
+def calc_cache_scope():
+    token=_CALC_CACHE.set({})
+    try:yield
+    finally:_CALC_CACHE.reset(token)
+
 def buyer_calc(period_id,buyer_id,include_history=True):
+    cache=_CALC_CACHE.get()
+    if cache is None:return _buyer_calc(period_id,buyer_id,include_history)
+    key=(period_id,buyer_id,bool(include_history))
+    if key not in cache:cache[key]=_buyer_calc(period_id,buyer_id,include_history)
+    return cache[key]
+
+def _buyer_calc(period_id,buyer_id,include_history=True):
     c=db();s=c.execute('select * from settings where period_id=?',(period_id,)).fetchone();b=c.execute('select * from buyers where id=?',(buyer_id,)).fetchone(); rows=[]; total_base_usd=total_base_mad=total_upsell=total_spend=total_spend_mad=0; total_del=0; africa_del=morocco_del=0
     for m in c.execute('select * from markets order by case code when "MAROC" then 0 else 1 end,name'):
         d=c.execute('select count(*) cnt,coalesce(sum(base_commission_usd),0) base_usd,coalesce(sum(base_commission_mad),0) base_native_mad,coalesce(sum(upsell_mad),0) ups from deliveries where period_id=? and buyer_id=? and market_id=?',(period_id,buyer_id,m['id'])).fetchone();sp=c.execute('select coalesce(sum(spend_usd),0) spend from spend where period_id=? and buyer_id=? and market_id=?',(period_id,buyer_id,m['id'])).fetchone()['spend']; cnt=d['cnt']; base_usd=float(d['base_usd']); native_mad=float(d['base_native_mad']); ups=float(d['ups'])

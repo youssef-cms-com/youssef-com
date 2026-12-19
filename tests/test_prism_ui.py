@@ -1,9 +1,15 @@
 """Regression checks for the original mockup reconstruction and production data integrity."""
+import os
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+# Never touch the repository's youssef.db while testing.
+_TMP=tempfile.TemporaryDirectory()
+os.environ["DATA_DIR"]=_TMP.name
+os.environ["DB_PATH"]=str(Path(_TMP.name)/"prism-ui.sqlite3")
+os.environ["UPLOAD_DIR"]=str(Path(_TMP.name)/"uploads")
 import app
 import server
 import mockup_dashboard as md

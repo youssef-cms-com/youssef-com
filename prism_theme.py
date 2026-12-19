@@ -121,7 +121,6 @@ PRISM_JS = r'''
   function syncUI(){
     var dark=document.documentElement.dataset.theme==='dark';
     document.querySelectorAll('.theme-label').forEach(function(el){el.textContent=dark?'Light mode':'Dark mode'});
-    document.querySelectorAll('.theme-icon').forEach(function(el){el.textContent=dark?'☀':'☾'});
     document.querySelectorAll('.theme-toggle').forEach(function(el){el.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode')});
     var path=location.pathname;
     document.querySelectorAll('[data-nav-link]').forEach(function(a){
