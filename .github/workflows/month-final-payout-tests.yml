@@ -20,3 +20,4 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m py_compile app.py server.py mockup_dashboard.py prism_theme.py
       - run: python tests/test_month_final_payout.py
+      - run: python tests/test_opening_credit.py

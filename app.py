@@ -93,6 +93,10 @@ def init_db(reset=False):
     create index if not exists idx_deliveries_period_market on deliveries(period_id,market_id);
     create index if not exists idx_spend_period_buyer_market on spend(period_id,buyer_id,market_id);
     create index if not exists idx_remise_reviews_period_buyer on remise_reviews(period_id,buyer_id,decision);
+    create table if not exists opening_credits(id integer primary key,buyer_id int not null,source_month text not null,
+        amount_mad real not null,apply_period_id int not null,note text default '',created_at text,created_by text,
+        unique(buyer_id,source_month));
+    create index if not exists idx_opening_credits_apply on opening_credits(apply_period_id,buyer_id);
     ''')
     c.commit(); c.close()
 
@@ -876,12 +880,17 @@ def _buyer_calc(period_id,buyer_id,include_history=True):
     a=c.execute('select * from adjustments where period_id=? and buyer_id=?',(period_id,buyer_id)).fetchone(); a=dict(a) if a else dict(usdt_sent=0,charges=0,test_spend=0,wallet_rest=0,remise_mad=0,credit_mad=0,note='')
     net_usdt_sent=max(0.0,float(a['usdt_sent'] or 0)-float(a['test_spend'] or 0)); usdt_ded_mad=net_usdt_sent*float(s['usdt_mad']); approved_remise=float(c.execute("select coalesce(sum(gap_mad),0) val from remise_reviews where period_id=? and buyer_id=? and decision='APPROVED'",(period_id,buyer_id)).fetchone()['val']);remise_ded=(float(a['remise_mad'])+approved_remise)*float(s['remise_pct']);a['approved_remise_mad']=approved_remise
     manual_credit=float(a.get('credit_mad',0) or 0)
-    auto_credit=0.0
+    carried_credit=opening_credit=0.0
     if include_history:
         prev_id=previous_period_id(period_id)
         if prev_id:
             prev_calc=buyer_calc(prev_id,buyer_id,True)
-            auto_credit=max(0.0,-float(prev_calc['final']))
+            carried_credit=max(0.0,-float(prev_calc['final']))
+        # Credit owed from months before the platform, entered manually. It joins
+        # the carried credit, so it hits the cumulative payout (not "ce mois") and
+        # rolls forward through later months like any other carried credit.
+        opening_credit=float(c.execute('select coalesce(sum(amount_mad),0) v from opening_credits where apply_period_id=? and buyer_id=?',(period_id,buyer_id)).fetchone()['v'])
+    auto_credit=carried_credit+opening_credit
     credit_ded=manual_credit+auto_credit
     gross=total_base_mad+total_upsell; final=gross-usdt_ded_mad+bonus-remise_ded-credit_ded; diff=float(a['usdt_sent'])-total_spend; recon_target=float(a['charges'])+float(a['test_spend'])+float(a['wallet_rest']); recon_gap=diff-recon_target
     prodrows=c.execute("""select d.market_id,d.product_norm,m.name market,m.code market_code,substr(d.product_raw,1,instr(d.product_raw||char(10),char(10))-1) product,count(*) deliveries,sum(case when d.upsell_mad>0 then 1 else 0 end) upsell_orders,sum(d.base_commission_usd) base_usd,sum(d.base_commission_mad) base_native_mad,sum(d.upsell_mad) upsell_mad,group_concat(distinct case when m.code='MAROC' then round(coalesce(d.base_commission_mad,0)/max(1,coalesce(d.quantity,1)),2) else round(coalesce(d.base_commission_usd,0)/max(1,coalesce(d.quantity,1)),2) end) unit_commissions from deliveries d join markets m on m.id=d.market_id where d.period_id=? and d.buyer_id=? group by d.market_id,d.product_norm order by m.name,deliveries desc""",(period_id,buyer_id)).fetchall()
@@ -918,7 +927,7 @@ def _buyer_calc(period_id,buyer_id,include_history=True):
     # month_final: this month's own payout, before the automatic credit carried
     # from earlier months. `final` stays the cumulative figure (it subtracts it).
     month_final=final+auto_credit
-    return dict(buyer=dict(b),rows=rows,products=products,deliveries=total_del,morocco_del=morocco_del,africa_del=africa_del,base_usd=total_base_usd,base_mad=total_base_mad,upsell=total_upsell,upsell_orders=upsell_orders,upsell_share=(total_upsell/gross*100 if gross else 0),gross=gross,spend_usd=total_spend,spend_mad=total_spend_mad,operating_profit=operating_profit,net_profit=operating_profit,profit_margin=(operating_profit/gross*100 if gross else 0),bonus=bonus,bonus_africa=mba,bonus_maroc=mbm,bonus_africa_label=lab_a,bonus_maroc_label=lab_m,adj=a,deductible_usdt=net_usdt_sent,deductible_mad=usdt_ded_mad,remise_ded=remise_ded,manual_credit=manual_credit,auto_credit=auto_credit,credit_ded=credit_ded,final=final,month_final=month_final,carry_forward=max(0.0,-final),recon_gap=recon_gap,settings=dict(s),african_upsells=af_ups)
+    return dict(buyer=dict(b),rows=rows,products=products,deliveries=total_del,morocco_del=morocco_del,africa_del=africa_del,base_usd=total_base_usd,base_mad=total_base_mad,upsell=total_upsell,upsell_orders=upsell_orders,upsell_share=(total_upsell/gross*100 if gross else 0),gross=gross,spend_usd=total_spend,spend_mad=total_spend_mad,operating_profit=operating_profit,net_profit=operating_profit,profit_margin=(operating_profit/gross*100 if gross else 0),bonus=bonus,bonus_africa=mba,bonus_maroc=mbm,bonus_africa_label=lab_a,bonus_maroc_label=lab_m,adj=a,deductible_usdt=net_usdt_sent,deductible_mad=usdt_ded_mad,remise_ded=remise_ded,manual_credit=manual_credit,auto_credit=auto_credit,carried_credit=carried_credit,opening_credit=opening_credit,credit_ded=credit_ded,final=final,month_final=month_final,carry_forward=max(0.0,-final),recon_gap=recon_gap,settings=dict(s),african_upsells=af_ups)
 
 def negative_streak(period_id,buyer_id):
     c=db();p=c.execute('select year,month from periods where id=?',(period_id,)).fetchone()
@@ -973,6 +982,48 @@ def credit_ledger(period_id):
                 current_credit=current['closing'],period_count=len(history)))
     return output
 
+
+def first_period_id():
+    c=db();r=c.execute('select id from periods order by year,month,id limit 1').fetchone();c.close()
+    return r['id'] if r else None
+
+def save_opening_credit(buyer_id,source_month,amount,apply_period_id,note='',created_by=''):
+    """Record (or replace) credit a buyer owes from a month before the platform.
+
+    source_month is YYYY-MM and must be earlier than the platform month it is
+    applied to. One row per buyer and source month: saving again corrects it.
+    """
+    m=re.fullmatch(r'(\d{4})-(\d{2})',str(source_month or '').strip())
+    if not m or not 1<=int(m.group(2))<=12:raise ValueError('Choose the old month (YYYY-MM).')
+    try:amount=round(float(str(amount).replace(',','').replace(' ','')),2)
+    except ValueError:raise ValueError('Amount must be a number.')
+    if amount<=0:raise ValueError('Amount must be greater than 0.')
+    if not str(buyer_id or '').isdigit():raise ValueError('Choose a media buyer.')
+    if not str(apply_period_id or '').isdigit():raise ValueError('Choose the platform month.')
+    c=db()
+    try:
+        b=c.execute('select id from buyers where id=?',(int(buyer_id),)).fetchone()
+        p=c.execute('select id,year,month from periods where id=?',(int(apply_period_id),)).fetchone()
+        if not b:raise ValueError('Media buyer not found.')
+        if not p:raise ValueError('Platform month not found.')
+        if (int(m.group(1)),int(m.group(2)))>=(int(p['year']),int(p['month'])):
+            raise ValueError('The old month must be before the platform month it is added to.')
+        c.execute('''insert into opening_credits(buyer_id,source_month,amount_mad,apply_period_id,note,created_at,created_by)
+            values(?,?,?,?,?,?,?) on conflict(buyer_id,source_month) do update set amount_mad=excluded.amount_mad,
+            apply_period_id=excluded.apply_period_id,note=excluded.note,created_at=excluded.created_at,created_by=excluded.created_by''',
+            (int(buyer_id),m.group(0),amount,int(apply_period_id),(note or '').strip()[:300],datetime.now().isoformat(timespec='seconds'),created_by or ''))
+        c.commit()
+    finally:c.close()
+
+def delete_opening_credit(credit_id):
+    c=db();c.execute('delete from opening_credits where id=?',(int(credit_id),));c.commit();c.close()
+
+def opening_credits():
+    c=db()
+    try:return [dict(r) for r in c.execute('''select o.*,b.name buyer,b.status buyer_status,p.label apply_label
+        from opening_credits o join buyers b on b.id=o.buyer_id left join periods p on p.id=o.apply_period_id
+        order by b.name,o.source_month''').fetchall()]
+    finally:c.close()
 
 def buyer_history(period_id,buyer_id):
     c=db();p=c.execute('select year,month from periods where id=?',(period_id,)).fetchone()

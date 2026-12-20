@@ -156,6 +156,7 @@ def nav(pid=None):
             ('Upsells',f'/african-upsells/{pid}','⌁'),
             ('Commissions',f'/commission-rules/{pid}','＄'),
             ('Crédits',f'/credits/{pid}','▣'),
+            ('Crédits historiques',f'/opening-credits/{pid}','▣'),
             ('Media Buyers',f'/buyers/{pid}','♙'),
             ('Marchés & Taux',f'/settings/{pid}','◎'),
             ('Rapports & Exports',f'/export/{pid}','▤'),
@@ -169,7 +170,7 @@ def nav(pid=None):
         'My Dashboard':'home','Months':'calendar','Dashboard':'home',
         'Produits & Offres':'package','Imports & Données':'upload',
         'Review Center':'target','Remises (Déductions)':'receipt',
-        'Upsells':'trending-up','Commissions':'coins','Crédits':'credit-card',
+        'Upsells':'trending-up','Commissions':'coins','Crédits':'credit-card','Crédits historiques':'layers',
         'Media Buyers':'users','Marchés & Taux':'globe',
         'Rapports & Exports':'file-text','Mois':'calendar',
         'USDT & Ajustements':'wallet','Mapping villes':'map-pin',
@@ -341,7 +342,8 @@ def buyer_page(pid,bid):
     if x['upsell_orders']: analysis.append(('good',f"{x['upsell_orders']} paid upsells contribute {money(x['upsell'])} MAD ({x['upsell_share']:.1f}% of generated commission)."))
     if x['african_upsells']['pending']: analysis.append(('warn',f"{x['african_upsells']['pending']} African upsell candidates are still pending approval and are not included in this buyer's commission."))
     if x['bonus']: analysis.append(('good',f"Delivery targets generated {money(x['bonus'])} MAD in bonuses."))
-    if x['auto_credit']: analysis.append(('warn',f"Automatic carried credit of {money(x['auto_credit'])} MAD from the previous month is deducted from this payout."))
+    if x['carried_credit']: analysis.append(('warn',f"Automatic carried credit of {money(x['carried_credit'])} MAD from the previous month is deducted from this payout."))
+    if x['opening_credit']: analysis.append(('warn',f"Historical credit of {money(x['opening_credit'])} MAD from months before the platform is added to the cumulative payout."))
     if streak>=3: analysis.append(('bad',f"CRITICAL: this is the {streak}rd consecutive negative payout month. Team-leave review is required."))
     if abs(x['recon_gap'])>.01: analysis.append(('warn',f"Spend reconciliation has a {money(x['recon_gap'])} USDT gap that should be reviewed."))
     return _buyer_page_v12(p,x,a,bid,streak,hist,recon,country,products,analysis)
@@ -374,7 +376,9 @@ def _buyer_page_v12(p,x,a,bid,streak,hist,recon,country,products,analysis):
     # Payout bridge as a waterfall: each line's bar is sized against the largest amount.
     steps=[('Generated CMS MAD',x['gross'],'base'),('− Net USDT after test spend (MAD)',x['deductible_mad'],'minus'),('+ Bonus MAD',x['bonus'],'plus'),
            ('− 80% Remise',x['remise_ded'],'minus'),('− Manual credit',x['manual_credit'],'minus'),('Final payout mois MAD',x['month_final'],'total'),
-           ('− Auto carry credit',x['auto_credit'],'minus'),('Final payout cumulé MAD',x['final'],'total'),('Next-month credit',x['carry_forward'],'note')]
+           ('− Auto carry credit',x['carried_credit'],'minus')]
+    if x['opening_credit']:steps.append(('− Crédit historique (avant plateforme)',x['opening_credit'],'minus'))
+    steps+=[('Final payout cumulé MAD',x['final'],'total'),('Next-month credit',x['carry_forward'],'note')]
     top=max([abs(float(v or 0)) for _,v,_ in steps]+[1])
     bridge=''.join(f'''<div class="bp-step {kind} {sign_cls(v) if kind=='total' else ''}"><span class="bp-step-label">{esc(label)}</span>
       <div class="bp-step-bar"><i style="width:{max(1.5,abs(float(v or 0))/top*100) if v else 0:.1f}%"></i></div><strong>{money(v)}</strong></div>''' for label,v,kind in steps)
@@ -903,6 +907,52 @@ def credit_history_page(pid):
       }})();</script>'''
     return page('Credit History',body,p)
 
+def opening_credits_page(pid,error='',form=None):
+    """Manual credit from months before the platform, per media buyer."""
+    p=period(pid);form=form or {}
+    rows=opening_credits()
+    c=db();buyers=c.execute('select id,name,status from buyers order by case status when "CURRENT" then 0 else 1 end,name').fetchall()
+    periods=c.execute('select id,label from periods order by year,month,id').fetchall();c.close()
+    first=periods[0]['id'] if periods else None
+    sel_b=str(form.get('buyer_id',''));sel_p=str(form.get('apply_period_id',first or ''))
+    b_opts='<option value="">Choisir un media buyer…</option>'+''.join(f'<option value="{b["id"]}" {"selected" if str(b["id"])==sel_b else ""}>{esc(b["name"])}{"" if b["status"]=="CURRENT" else " · "+esc(b["status"])}</option>' for b in buyers)
+    p_opts=''.join(f'<option value="{x["id"]}" {"selected" if str(x["id"])==sel_p else ""}>{esc(x["label"])}{" · premier mois" if x["id"]==first else ""}</option>' for x in periods)
+    total=sum(r['amount_mad'] for r in rows);people=len({r['buyer_id'] for r in rows})
+    groups={}
+    for r in rows:groups.setdefault(r['buyer_id'],[]).append(r)
+    cards=[]
+    for bid_,items in sorted(groups.items(),key=lambda kv:-sum(i['amount_mad'] for i in kv[1])):
+        name=items[0]['buyer'];sub=sum(i['amount_mad'] for i in items)
+        trs=''.join(f'''<tr><td><strong>{esc(i['source_month'])}</strong></td><td class="num"><strong>{money(i['amount_mad'])}</strong></td>
+          <td><span class="bp-pill">{esc(i['apply_label'] or '—')}</span></td><td class="muted">{esc(i['note'] or '—')}</td><td class="muted">{esc((i['created_at'] or '')[:10])}</td>
+          <td class="num"><form method="post" action="/opening-credits/delete/{pid}/{i['id']}" onsubmit="return confirm('Supprimer ce crédit historique ? Le cumulé sera recalculé.')"><button class="mb-btn danger">Supprimer</button></form></td></tr>''' for i in items)
+        cards.append(f'''<div class="panel oc-card" data-oc-buyer="{esc(name)}"><div class="oc-card-head"><span class="bp-avatar sm tone-{avatar_tone(name)}">{esc(initials(name))}</span>
+          <div><h3>{esc(name)}</h3><small>{len(items)} mois · appliqué au cumulé</small></div><div class="oc-total"><small>Total crédit</small><strong>{money(sub)} MAD</strong></div>
+          <a class="mb-btn" href="/buyer/{pid}/{bid_}">Voir le buyer</a></div>
+          <div class="table-wrap"><table><thead><tr><th>Mois (avant plateforme)</th><th class="num">Montant MAD</th><th>Ajouté au cumulé de</th><th>Note</th><th>Saisi le</th><th></th></tr></thead><tbody>{trs}</tbody></table></div></div>''')
+    list_html=''.join(cards) or '<div class="panel oc-empty"><p class="muted">Aucun crédit historique saisi pour le moment.</p></div>'
+    err=f'<div class="bp-alert">{ui_icon("alert",20)}<div><b>Crédit non enregistré</b><span>{esc(error)}</span></div></div>' if error else ''
+    body=f'''<section class="hero"><div><span class="eyebrow">Crédits avant la plateforme</span><h1>Crédits historiques</h1>
+      <p>Saisissez le crédit de chaque media buyer pour les mois calculés avant YOUSSEF.COM. Le montant est ajouté au <strong>payout cumulé</strong> du mois choisi
+      puis reporté automatiquement sur les mois suivants. Le payout du mois et les mois déjà calculés ne sont pas recalculés.</p></div></section>
+      {err}<div class="bp-stats oc-stats">
+        <div class="bp-stat tone-amber"><span class="bp-stat-icon">{ui_icon('layers',18)}</span><div><span>Total crédits historiques</span><strong>MAD {money(total)}</strong><small>Ajouté aux cumulés</small></div></div>
+        <div class="bp-stat tone-violet"><span class="bp-stat-icon">{ui_icon('users',18)}</span><div><span>Media buyers concernés</span><strong>{people}</strong><small>Avec au moins un crédit</small></div></div>
+        <div class="bp-stat tone-blue"><span class="bp-stat-icon">{ui_icon('calendar',18)}</span><div><span>Mois saisis</span><strong>{len(rows)}</strong><small>Une ligne par buyer et par mois</small></div></div></div>
+      <div class="panel oc-form-panel"><div class="bp-head"><div><span class="bp-eyebrow">Nouveau crédit</span><h2>Ajouter un crédit historique</h2></div><span class="bp-pill">Même buyer + même mois = correction</span></div>
+        <form method="post" action="/opening-credits/{pid}" class="oc-form">
+          <div class="field"><label>Media buyer</label><select name="buyer_id" required>{b_opts}</select></div>
+          <div class="field"><label>Mois du crédit (avant plateforme)</label><input type="month" name="source_month" value="{esc(form.get('source_month',''))}" required></div>
+          <div class="field"><label>Montant du crédit MAD</label><input name="amount" inputmode="decimal" placeholder="ex. 12 500" value="{esc(form.get('amount',''))}" required></div>
+          <div class="field"><label>Ajouter au cumulé de</label><select name="apply_period_id" required>{p_opts}</select></div>
+          <div class="field wide"><label>Note (optionnel)</label><input name="note" maxlength="300" placeholder="ex. Solde négatif repris du fichier Excel de mai" value="{esc(form.get('note',''))}"></div>
+          <button class="btn">{ui_icon('plus',16)} Enregistrer le crédit</button></form></div>
+      <div class="oc-search"><input id="oc-search" type="search" placeholder="Rechercher un media buyer…" autocomplete="off"></div>
+      <div class="oc-list">{list_html}</div>
+      <script>(function(){{var i=document.getElementById('oc-search');if(!i)return;var cards=[].slice.call(document.querySelectorAll('[data-oc-buyer]'));
+        i.addEventListener('input',function(){{var q=i.value.toLowerCase().trim();cards.forEach(function(x){{x.style.display=x.dataset.ocBuyer.toLowerCase().indexOf(q)>-1?'':'none'}})}})}})();</script>'''
+    return page('Crédits historiques',body,p)
+
 def commission_rules_page(pid,product_id=None,error=''):
     p=period(pid);c=db()
     if product_id:
@@ -1091,6 +1141,9 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/credits/'):
             if is_viewer():return self.forbidden('Read-only viewer account')
             return self.out(credit_history_page(int(path.split('/')[-1])))
+        if path.startswith('/opening-credits/'):
+            if not can_operate():return self.forbidden('Manager or Admin access required')
+            return self.out(opening_credits_page(int(path.split('/')[-1])))
         if path.startswith('/remises/'):return self.out(remises_page(int(path.split('/')[-1])))
         if path.startswith('/products/'):return self.out(products_page(int(path.split('/')[-1])))
         if path.startswith('/export/'):
@@ -1233,6 +1286,13 @@ class H(BaseHTTPRequestHandler):
             try:add_city_mapping(f.get('city'),f.get('market'))
             except ValueError as e:return self.out(cities_page(pid,str(e)),400)
             return self.redirect(f'/cities/{pid}')
+        if path.startswith('/opening-credits/delete/'):
+            parts=path.strip('/').split('/');pid=int(parts[2]);delete_opening_credit(int(parts[3]));return self.redirect(f'/opening-credits/{pid}')
+        if path.startswith('/opening-credits/'):
+            pid=int(path.split('/')[-1]);f=self.form()
+            try:save_opening_credit(f.get('buyer_id'),f.get('source_month'),f.get('amount'),f.get('apply_period_id'),f.get('note',''),request_user().get('email',''))
+            except (ValueError,TypeError) as e:return self.out(opening_credits_page(pid,str(e) if isinstance(e,ValueError) else 'Champs manquants.',f),400)
+            return self.redirect(f'/opening-credits/{pid}')
         if path.startswith('/buyers/leave/'):
             parts=path.strip('/').split('/');pid=int(parts[2]);bid=int(parts[3]);f=self.form();set_buyer_team_status(bid,True,f.get('reason',''));return self.redirect(f'/buyers/{pid}')
         if path.startswith('/buyers/reactivate/'):

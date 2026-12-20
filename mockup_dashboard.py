@@ -31,6 +31,51 @@ COORDS={'MAROC':(-7.09,31.79),'RDC':(23.65,-2.88),'MALI':(-3.99,17.57),'GUINEE':
         'TUNISIA':(9.54,33.89),'UAE':(54.0,23.4),'ITALY':(12.57,41.87)}
 COLORS=['#7a2bf4','#16a5ec','#10c77c','#ffb42a','#a8b0d7','#f46d99','#7053d4']
 FR_NAMES={'MAROC':'Maroc','LEBANON':'Liban','CAMEROUN':'Cameroun','GUINEE':'Guinée','TUNISIA':'Tunisie','UAE':'Émirats arabes unis'}
+FR_MONTHS=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.']
+
+def delivery_chart(counts,year,month,days,today=None):
+    """Daily deliveries chart + headline KPIs for the month.
+
+    Only days that can have data are plotted as values: in the running month
+    the series stops at the last day with deliveries, so days still to come
+    are drawn as empty slots instead of zeros (which would drag the 7-day
+    average down). Returns (chart_html, kpis_html, note).
+    """
+    today=today or datetime.now().date()
+    running=(year,month)>=(today.year,today.month)
+    last=max(d for d in counts if counts[d]>0) if running else days
+    series=[int(counts.get(d,0)) for d in range(1,last+1)]
+    total=sum(series)
+    avg=total/last if last else 0
+    best_day=max(range(1,last+1),key=lambda d:(series[d-1],-d))
+    best=series[best_day-1]
+    # Trend: last 7 days with data vs the 7 days before.
+    cur7=sum(series[-7:]);prev7=sum(series[-14:-7]) if last>=14 else 0
+    trend=((cur7-prev7)/prev7*100) if prev7 else None
+    projection=round(avg*days) if running and last<days else None
+    mon=FR_MONTHS[month-1]
+    def kpi(icon,label,value,sub,cls=''):
+        return f'<div class="dchart-kpi {cls}"><span class="dchart-kpi-icon">{ui_icon(icon,15)}</span><div><small>{label}</small><strong>{value}</strong><em>{sub}</em></div></div>'
+    if trend is None:trend_html=kpi('trending-up','Tendance 7 jours','—','Pas assez de jours','')
+    else:
+        arrow='▲' if trend>=0 else '▼'
+        trend_html=kpi('trending-up','Tendance 7 jours',f'{arrow} {abs(trend):.1f}%',f'{cur7:,} vs {prev7:,} les 7 jours avant','up' if trend>=0 else 'down')
+    last_kpi=(kpi('target','Projection fin de mois',f'{projection:,}',f'Au rythme actuel · {days-last} jours restants','proj') if projection is not None
+              else kpi('calendar','Jours actifs',f'{sum(1 for v in series if v):,}',f'sur {days} jours du mois'))
+    kpis=('<div class="dchart-kpis">'
+          +kpi('truck','Total livré',f'{total:,}',f'Du 1 au {last} {mon}')
+          +kpi('activity','Moyenne / jour',f'{avg:,.1f}',f'Sur {last} jours')
+          +kpi('sparkles','Meilleur jour',f'{best:,}',f'{best_day} {mon}')
+          +trend_html+last_kpi+'</div>')
+    data=json.dumps({'year':year,'month':month,'days':days,'last':last,'counts':series,'mon':mon},separators=(',',':'))
+    chart=(f'<div class="dchart" data-src="dchart-data"><svg class="dchart-svg" role="img" aria-label="Livraisons par jour, {total:,} au total"></svg>'
+           f'<div class="dchart-tip" aria-hidden="true"></div></div>'
+           f'<script type="application/json" id="dchart-data">{data}</script>'
+           f'<div class="dchart-legend"><span class="lg-bar"><i></i>Livraisons / jour</span><span class="lg-line"><i></i>Moyenne mobile 7 jours</span>'
+           f'<span class="lg-cumul"><i></i>Cumul</span>{"<span class=lg-proj><i></i>Projection</span>" if projection is not None else ""}</div>')
+    note=f'{total:,} livraisons avec date renseignée · Moyenne mobile 7 jours'
+    return chart,kpis,note
+
 def market_name(m):return FR_NAMES.get(m.get('code'),m['market'])
 
 def fmt(v):
@@ -118,22 +163,9 @@ def render_dashboard(pid,page_fn,user):
     for r in date_rows:
         d=parse_day(r['delivery_date'],int(p['year']),int(p['month']))
         if d:counts[d]+=int(r['cnt'])
+    chart_kpis=''
     if counts:
-        max_count=max(counts.values()) or 1
-        bars=''.join(f'<div class="mock-chart-bar" style="--h:{max(2,counts[d]/max_count*100):.1f}%;--i:{d}" title="{d:02d}/{int(p["month"]):02d}: {counts[d]:,} livraisons"></div>' for d in range(1,days+1))
-        smooth=[]
-        for d in range(1,days+1):
-            window=[counts[x] for x in range(max(1,d-6),d+1)]
-            smooth.append(sum(window)/len(window))
-        points=' '.join(f'{(i+.5)/days*100:.2f},{100-min(100,(v/max_count)*100):.2f}' for i,v in enumerate(smooth))
-        dots=''.join(f'<circle cx="{(i+.5)/days*100:.2f}" cy="{100-min(100,(v/max_count)*100):.2f}" r=".65"/>' for i,v in enumerate(smooth) if i%5==0)
-        chart=f'''<div class="mock-daily-chart"><div class="mock-chart-grid"></div>
-            <div class="mock-chart-bars">{bars}</div>
-            <svg class="mock-chart-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="{points}"/>{dots}</svg>
-            <div class="mock-chart-labels"><span>01 {int(p["month"]):02d}</span><span>{max(1,days//4):02d} {int(p["month"]):02d}</span>
-            <span>{days//2:02d} {int(p["month"]):02d}</span><span>{days*3//4:02d} {int(p["month"]):02d}</span>
-            <span>{days:02d} {int(p["month"]):02d}</span></div></div>'''
-        chart_note=f'{sum(counts.values()):,} livraisons avec date renseignée · Moyenne mobile 7 jours'
+        chart,chart_kpis,chart_note=delivery_chart(counts,int(p['year']),int(p['month']),days)
     else:
         chart='<div class="mock-empty">Dates de livraison non disponibles dans les fichiers importés.</div>'
         chart_note='Aucune série temporelle inventée.'
@@ -190,21 +222,19 @@ def render_dashboard(pid,page_fn,user):
       <div class="mock-grid">
         <section class="mock-panel" id="mock-market-panel"><div class="mock-panel-head"><h2>Performance par marché</h2></div>
             <div class="mock-market-layout"><div class="mock-market-list">{market_rows}</div>{globe}</div></section>
-        <section class="mock-panel"><div class="mock-panel-head"><h2>Évolution des livraisons</h2></div>
-            <div class="mock-chart-legend"><span><i></i>Livraisons</span><span><i></i>Moyenne mobile 7 jours</span></div>
-            {chart}<p class="mock-chart-note">{esc(chart_note)} · Taux de confirmation non disponible.</p></section>
-      </div>
-      <div class="mock-grid secondary">
-        <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('users',17)} Media Buyers – Top Performance</h2>
-            <a href="/buyers/{pid}">Voir tout →</a></div>
-            <div class="table-wrap"><table class="mock-buyers-table"><thead><tr><th>Media Buyer</th>
-            <th class="num">Livraisons</th><th class="num">Commission MAD</th><th class="num">Net profit MAD</th>
-            <th class="num">Payout mois MAD</th><th class="num">Payout cumulé MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
         <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('chart',17)} Répartition des commissions</h2></div>
             <div class="mock-donut-area"><div class="mock-donut" style="background:{gradient}">
               <div class="mock-donut-center"><strong>{grand:,.0f} MAD</strong><small>Total généré</small></div></div>
               <div class="mock-donut-legend">{''.join(legend) if legend else '<p class="mock-empty">Aucune commission</p>'}</div></div></section>
       </div>
+      <section class="mock-panel dchart-panel"><div class="mock-panel-head"><h2>{ui_icon('activity',17)} Évolution des livraisons</h2>
+            {'<div class="dchart-tabs" role="tablist" aria-label="Vue du graphique"><button type="button" role="tab" aria-selected="true" data-view="daily" class="on">Par jour</button><button type="button" role="tab" aria-selected="false" data-view="cumul">Cumul</button></div>' if counts else ''}</div>
+            {chart_kpis}{chart}<p class="mock-chart-note">{esc(chart_note)} · Taux de confirmation non disponible.</p></section>
+      <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('users',17)} Media Buyers – Top Performance</h2>
+            <a href="/buyers/{pid}">Voir tout →</a></div>
+            <div class="table-wrap"><table class="mock-buyers-table"><thead><tr><th>Media Buyer</th>
+            <th class="num">Livraisons</th><th class="num">Commission MAD</th><th class="num">Net profit MAD</th>
+            <th class="num">Payout mois MAD</th><th class="num">Payout cumulé MAD</th></tr></thead><tbody>{buyer_rows}</tbody></table></div></section>
       <section class="mock-panel"><div class="mock-panel-head"><h2>{ui_icon('sparkles',17)} Actions rapides</h2></div>
           <div class="mock-actions">{action_html}</div></section>
     </div>'''
