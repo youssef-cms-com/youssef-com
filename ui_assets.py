@@ -37,6 +37,9 @@ _ICON = {
     'filter': '<path d="M4 5h16l-6 7v6l-4 2v-8L4 5Z"/>',
     'layers': '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 17l9 5 9-5"/>',
     'sparkles': '<path d="m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z"/>',
+    'menu': '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    'x': '<path d="M18 6 6 18M6 6l12 12"/>',
+    'grid': '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
 }
 _COUNTRY = {'MAROC':'ma','MOROCCO':'ma','RDC':'cd','LEBANON':'lb','LIBAN':'lb','CAMEROUN':'cm','GABON':'ga','CONGO':'cg','MALI':'ml','GUINEE':'gn','TOGO':'tg','BENIN':'bj','TCHAD':'td','BURKINA_FASO':'bf','TUNISIA':'tn','UAE':'ae','ITALY':'it'}
 
