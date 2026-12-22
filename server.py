@@ -14,6 +14,8 @@ from mockup_dashboard import render_dashboard
 from ui_v12 import V12_CSS, V12_JS, V12_HEAD_JS, SPECULATION_RULES
 from ui_assets import ui_icon, country_flag
 from import_undo import import_delete_preview, remove_active_import
+import stock
+from ui_stock import STOCK_CSS, STOCK_JS, stock_body, upload_body
 
 HOST=os.getenv('HOST','0.0.0.0'); PORT=int(os.getenv('PORT','5000'))
 ADMIN_EMAIL=os.getenv('ADMIN_EMAIL','admin@youssef.com').lower(); ADMIN_PASSWORD=os.getenv('ADMIN_PASSWORD',''); SESS={}
@@ -98,12 +100,13 @@ html[data-theme="dark"] .shell{background:linear-gradient(90deg,var(--nav2) 0 24
 APP_CSS += PRISM_CSS
 APP_CSS += MOCKUP_CSS
 APP_CSS += V12_CSS
+APP_CSS += STOCK_CSS
 
 # CSS and JS are served as versioned files the browser caches for a year,
 # instead of being inlined (~170 KB incl. world map) into every page.
 def _script_body(s):
     return re.sub(r'</script>\s*$','',re.sub(r'^\s*<script[^>]*>','',s.strip())).strip()
-APP_JS=';\n'.join(_script_body(x) for x in (PRISM_JS,MOCKUP_JS))+';\n'+V12_JS
+APP_JS=';\n'.join(_script_body(x) for x in (PRISM_JS,MOCKUP_JS))+';\n'+V12_JS+';\n'+STOCK_JS
 ASSET_VER=hashlib.sha1((APP_CSS+APP_JS).encode()).hexdigest()[:10]
 CSS_HREF=f'/assets/app.{ASSET_VER}.css'; JS_SRC=f'/assets/app.{ASSET_VER}.js'
 ASSETS={CSS_HREF:('text/css; charset=utf-8',APP_CSS.encode()),JS_SRC:('application/javascript; charset=utf-8',APP_JS.encode())}
@@ -150,6 +153,8 @@ def nav(pid=None):
         links=[
             ('Dashboard',f'/dashboard/{pid}','⌂'),
             ('Produits & Offres',f'/products/{pid}','⬡'),
+            ('Stock',f'/stock/{pid}','▤'),
+            ('Import stock',f'/stock-upload/{pid}','⇧'),
             ('Imports & Données',f'/imports/{pid}','⇧'),
             ('Review Center',f'/review/{pid}','◎'),
             ('Remises (Déductions)',f'/remises/{pid}','◇'),
@@ -168,7 +173,7 @@ def nav(pid=None):
         extras=f'<div class="nav-sep"></div><a href="/new"><span>{ui_icon("plus",17)}</span>Nouveau mois</a>'
     nav_icon_names={
         'My Dashboard':'home','Months':'calendar','Dashboard':'home',
-        'Produits & Offres':'package','Imports & Données':'upload',
+        'Produits & Offres':'package','Stock':'boxes','Import stock':'upload','Imports & Données':'upload',
         'Review Center':'target','Remises (Déductions)':'receipt',
         'Upsells':'trending-up','Commissions':'coins','Crédits':'credit-card','Crédits historiques':'layers',
         'Media Buyers':'users','Marchés & Taux':'globe',
@@ -1150,6 +1155,17 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/credits/'):
             if is_viewer():return self.forbidden('Read-only viewer account')
             return self.out(credit_history_page(int(path.split('/')[-1])))
+        if path.startswith(('/stock/','/stock-upload/','/stock-image/')):
+            if not can_operate():return self.forbidden('Manager or Admin access required')
+            last=path.split('/')[-1]
+            if path.startswith('/stock-image/'):
+                img=stock.image_file(last)
+                return self.out(img[0],200,img[1],{'Cache-Control':'private, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'}) if img else self.out(b'Not found',404,'text/plain')
+            if not last.isdigit():return self.out(b'Not found',404,'text/plain')
+            pid=int(last)
+            if path.startswith('/stock/'):return self.out(page('Stock',stock_body(stock.current_stock(),pid,True),period(pid)))
+            ok={int(x) for x in query.get('ok',[''])[0].split(',') if x.isdigit()}
+            return self.out(page('Import stock',upload_body(stock.uploads(),pid,ok),period(pid)))
         if path.startswith('/opening-credits/'):
             if not can_operate():return self.forbidden('Manager or Admin access required')
             return self.out(opening_credits_page(int(path.split('/')[-1])))
@@ -1295,6 +1311,26 @@ class H(BaseHTTPRequestHandler):
             try:add_city_mapping(f.get('city'),f.get('market'))
             except ValueError as e:return self.out(cities_page(pid,str(e)),400)
             return self.redirect(f'/cities/{pid}')
+        if path.startswith('/stock-upload/delete/'):
+            parts=path.strip('/').split('/');stock.delete_upload(int(parts[3]));return self.redirect(f'/stock-upload/{int(parts[2])}')
+        if path.startswith('/stock-upload/'):
+            pid=int(path.split('/')[-1]);n=int(self.headers.get('Content-Length','0'));errors=[];ok=[]
+            if n>stock.MAX_FILE*3:
+                self.close_connection=True;return self.out(page('Import stock',upload_body(stock.uploads(),pid,(),[('Envoi','Fichiers trop lourds (15 Mo maximum par fichier).')]),period(pid)),413)
+            head=f"Content-Type: {self.headers.get('Content-Type','')}\r\nMIME-Version: 1.0\r\n\r\n".encode()
+            for part in BytesParser(policy=default).parsebytes(head+self.rfile.read(n)).iter_parts():
+                name=part.get_filename()
+                if not name:continue
+                try:ok.append(stock.save_upload(name,part.get_payload(decode=True) or b'',request_user().get('name','')))
+                except ValueError as e:errors.append((Path(name).name,str(e)))
+            if not ok and not errors:errors=[('Envoi','Choisissez au moins un fichier Excel.')]
+            if errors:return self.out(page('Import stock',upload_body(stock.uploads(),pid,ok,errors),period(pid)),400)
+            return self.redirect(f"/stock-upload/{pid}?ok={','.join(map(str,ok))}")
+        if path.startswith('/stock-image/'):
+            n=int(self.headers.get('Content-Length','0'))
+            if n>stock.MAX_IMAGE:self.close_connection=True;return self.out('Photo trop lourde (2 Mo maximum).'.encode(),413,'text/plain; charset=utf-8')
+            try:return self.out(stock.save_image(path.split('/')[-1],self.rfile.read(n),request_user().get('name','')).encode(),200,'text/plain; charset=utf-8')
+            except ValueError as e:return self.out(str(e).encode(),400,'text/plain; charset=utf-8')
         if path.startswith('/opening-credits/delete/'):
             parts=path.strip('/').split('/');pid=int(parts[2]);delete_opening_credit(int(parts[3]));return self.redirect(f'/opening-credits/{pid}')
         if path.startswith('/opening-credits/'):
@@ -1422,7 +1458,7 @@ class H(BaseHTTPRequestHandler):
         self.out(b'Not found',404,'text/plain')
 
 if __name__=='__main__':
-    init_db();ensure_admin()
+    init_db();stock.ensure_schema();ensure_admin()
     if os.getenv('LIBAN_NOV_2026_PRODUCTS_V1', '').strip() == '1':
         from import_liban_nov_2026 import apply_liban_nov_2026
         try:

@@ -22,3 +22,4 @@ jobs:
       - run: python tests/test_month_final_payout.py
       - run: python tests/test_opening_credit.py
       - run: python tests/test_mobile_ui.py
+      - run: python tests/test_stock.py
